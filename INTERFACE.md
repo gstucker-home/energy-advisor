@@ -20,7 +20,7 @@ entries (unique ids `energy_advisor_<key>`), not hard-coded names.
 | `gas_price` | `sensor.energy_advisor_gas_price` | sensor | p/kWh | Gas unit price |
 | `gas_yesterday` | `sensor.energy_advisor_gas_yesterday` | sensor | kWh | Yesterday's gas use (passthrough of the chosen meter sensor) |
 | `electricity_yesterday` | `sensor.energy_advisor_electricity_yesterday` | sensor | kWh | Yesterday's electricity use (passthrough) |
-| `cheap_supply_w` | `sensor.energy_advisor_cheap_supply` | sensor | W | Cheap power available now: the grid limit during the cheap window, otherwise solar plus the battery's output above its protected charge |
+| `cheap_supply_w` | `sensor.energy_advisor_cheap_supply` | sensor | W | Cheap power available now: the grid limit during the low-rate period, otherwise solar plus the battery's output above its protected charge |
 | `headroom_w` | `sensor.energy_advisor_headroom` | sensor | W | Cheap supply minus current house load, for optional loads. Zero or negative means the next watt comes from expensive grid power |
 | `cheap_source` | `sensor.energy_advisor_cheap_source` | enum sensor | | `grid_offpeak`, `solar`, `battery`, `solar_battery`, `grid_expensive` |
 | `battery_protect_soc` | `sensor.energy_advisor_battery_protect_soc` | sensor | % | Charge optional loads must leave in the battery |

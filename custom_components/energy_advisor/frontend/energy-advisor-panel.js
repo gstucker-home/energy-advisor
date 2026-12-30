@@ -8,9 +8,9 @@ const pct = (v) => (num(v) === null ? "n/a" : num(v).toFixed(1) + "%");
 const hours = (v) => (num(v) === null ? "n/a" : num(v) >= 48 ? "more than 2 days" : num(v).toFixed(1) + " h");
 const hhmm = (v) => String(v || "").slice(0, 5);
 const mins = (v) => { const p = String(v || "0:0").split(":"); return Number(p[0]) * 60 + Number(p[1] || 0); };
-const BAND = { night: "cheap window, night rate", day: "day rate", peak: "peak rate" };
+const BAND = { night: "low-rate period, night rate", day: "day rate", peak: "peak rate" };
 const SOURCE = {
-  grid_offpeak: ["Cheap grid power", "It is the cheap window, so the grid itself is the cheap supply."],
+  grid_offpeak: ["Low-rate grid power", "It is the low-rate period, so the grid itself is the cheap supply."],
   solar: ["Solar", "Solar generation is covering the house and has some to spare."],
   battery: ["Battery", "The battery can carry more load above its protected charge."],
   solar_battery: ["Solar and battery", "Solar plus the battery's output above its protected charge."],
@@ -34,7 +34,7 @@ const RATE_FIELDS = [
 const SECTIONS = [
   { id: "sources", title: "Live price sensors", note: "Optional. Choose sensors from your energy supplier's integration. Units (pounds, pence, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff below.", fields: [
     { k: "import_rate_sensor", t: "ent", dom: ["sensor"], l: "Import rate", tip: "The price you pay per unit right now." },
-    { k: "offpeak_sensor", t: "ent", dom: ["binary_sensor"], l: "Cheap-window (off-peak) flag", tip: "On while the cheap rate applies. If not chosen, the night hours below are used." },
+    { k: "offpeak_sensor", t: "ent", dom: ["binary_sensor"], l: "Low-rate (off-peak) flag", tip: "On while the cheap rate applies. If not chosen, the night hours below are used." },
     { k: "export_rate_sensor", t: "ent", dom: ["sensor"], l: "Export rate" },
     { k: "gas_rate_sensor", t: "ent", dom: ["sensor"], l: "Gas rate" },
     { k: "rates_sensor", t: "ent", dom: ["event", "sensor"], l: "Rates schedule", tip: "Leave on automatic and Energy Advisor looks for it in your supplier's integration. Or choose the entity that lists today's rate slots with start, end and price (for Octopus Energy, the 'current day rates' event). It gives the real rates and cheap hours." },
@@ -44,7 +44,7 @@ const SECTIONS = [
     { k: "cheap_below", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Cheap at or below", tip: "At or under this price the level is Cheap." },
     { k: "expensive_above", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Expensive at or above", tip: "At or over this price the level is Expensive." },
   ] },
-  { id: "battery", title: "Battery", note: "Optional. Optional loads may only use the battery above the reserve plus the charge needed to run the house on typical load until the cheap window returns.", fields: [
+  { id: "battery", title: "Battery", note: "Optional. Optional loads may only use the battery above the reserve plus the charge needed to run the house on typical load until the low-rate period returns.", fields: [
     { k: "battery_enabled", t: "bool", l: "I have a home battery" },
     { k: "battery_soc", t: "ent", dom: ["sensor"], l: "Charge sensor (%)" },
     { k: "battery_power_sensor", t: "ent", dom: ["sensor"], l: "Power sensor", tip: "Live battery power. Positive means discharging." },
@@ -60,7 +60,7 @@ const SECTIONS = [
     { k: "solar_power_sensor", t: "ent", dom: ["sensor"], l: "Solar generation" },
     { k: "house_power_sensor", t: "ent", dom: ["sensor"], l: "House consumption" },
     { k: "grid_power_sensor", t: "ent", dom: ["sensor"], l: "Grid power", tip: "Only a cross-check." },
-    { k: "import_limit_kw", t: "num", lo: 1, hi: 100, st: 0.5, u: "kW", l: "Supply limit", tip: "The headroom shown during the cheap window." },
+    { k: "import_limit_kw", t: "num", lo: 1, hi: 100, st: 0.5, u: "kW", l: "Supply limit", tip: "The headroom shown during the low-rate period." },
   ] },
   { id: "usage", title: "Previous-day usage", note: "Optional. Yesterday's totals in kWh, passed on to other integrations.", fields: [
     { k: "gas_meter_sensor", t: "ent", dom: ["sensor"], l: "Gas used yesterday" },
@@ -156,7 +156,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       let ids = Object.keys(st).filter((id) => !OWN.test(id));
       const fits = (id) => (KIND[kind] ? KIND[kind](id, st[id]) : true);
       let list = all || !kind ? ids : ids.filter(fits);
-      if (kind === "flag" && !all && imp && ents[imp]) {     // the cheap-window flag belongs to the same integration as the import rate
+      if (kind === "flag" && !all && imp && ents[imp]) {     // the low-rate flag belongs to the same integration as the import rate
         const same = list.filter((id) => ents[id] && ents[id].platform === ents[imp].platform);
         if (same.length) list = same;
       }
@@ -221,7 +221,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const bySolar = eff !== null && num(d.export_price) !== null && Math.abs(eff - num(d.export_price)) < 0.01 && ["solar", "solar_battery"].includes(d.cheap_source);
     const why = bySolar ? `Solar is covering the house with some to spare, so the price is what that solar would earn exported (${pence(d.export_price)}).`
       : ["battery", "solar_battery"].includes(d.cheap_source) ? `Battery power costs the cheap night rate divided by the ${Math.round(rt)}% round-trip efficiency.`
-      : d.cheap_source === "grid_offpeak" ? "It is the cheap window, so this is the grid's cheap rate." : "No cheap power is spare, so this is the grid's own price.";
+      : d.cheap_source === "grid_offpeak" ? "It is the low-rate period, so this is the grid's low rate." : "No cheap power is spare, so this is the grid's own price.";
     const headroom = d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w));
     const label = (k) => { const r = ((this._status && this._status.sources) || []).find((x) => x.key === k); return r ? r.label : k; };
     const waiting = (d.incomplete || []).length
@@ -231,7 +231,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="sub">What the next unit of electricity costs to use right now. This is the price other integrations are given. The grid itself charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>
       <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])} ${esc(why)}</div></span><b>${esc(src[0])}</b></div>
       <div class="row"><span>Cheap power available<div class="sub">${d.cheap_source === "grid_offpeak" ? "Anything up to the supply limit runs on cheap power" : "Headroom for optional loads: a device drawing less than this runs on cheap power"}</div></span><b>${avail === true ? "Yes" : avail === false ? "No" : "Unknown"}${headroom}</b></div>
-      <div class="row"><span>Cheap window starts in<div class="sub">${now ? "It is on now" : "Nightly, " + esc(this._cheapHours(d, t))}</div></span><b>${now ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
+      <div class="row"><span>Low-rate period starts in<div class="sub">${now ? "It is on now" : "Low rate " + esc(this._cheapHours(d, t))}</div></span><b>${now ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
   }
 
   _supply(d, raw, t) {
@@ -240,7 +240,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const scale = Math.max(night ? (load || 0) * 1.5 : supply || 0, load || 0, 1) * 1.08;
     const bar = (v, color) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, ((v || 0) / scale) * 100))}%;background:${color}"></i></div>`;
     return `<div class="card"><h2>Cheap power and the house</h2>
-      <div class="sub">Cheap supply is solar plus the battery's output above its protected charge (or the whole grid in the cheap window). Headroom is what is left after the house load.</div>
+      <div class="sub">Cheap supply is solar plus the battery's output above its protected charge (or the whole grid in the low-rate period). Headroom is what is left after the house load.</div>
       ${night ? "" : `<div class="row"><span>Cheap supply</span><b>${esc(watts(supply))}</b></div>${bar(supply, "#2e7d32")}`}
       <div class="row"><span>House load<div class="sub">Not including power going into the battery</div></span><b>${esc(watts(load))}</b></div>${bar(load, "#1565c0")}
       <div class="row"><span>Solar generation</span><b>${esc(watts(solar))}</b></div>
@@ -257,7 +257,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="row"><span>Charge</span><b>${esc(pct(soc))}</b></div>
       <div class="meter"><i style="width:${soc || 0}%"></i><u style="left:${reserve || 0}%" title="Reserve"></u><s style="left:${protect || 0}%" title="Protected level"></s></div>
       <div class="legend"><span><u></u> Reserve ${esc(pct(reserve))}</span><span><s></s> Protected level ${esc(pct(protect))}</span></div>
-      <div class="sub">Optional loads may only use the battery above the protected level. It is the reserve plus enough to run the house on typical load (${esc(String(t.typical_load_w))} W) until the cheap window returns. Essential loads may use it down to the reserve.</div>
+      <div class="sub">Optional loads may only use the battery above the protected level. It is the reserve plus enough to run the house on typical load (${esc(String(t.typical_load_w))} W) until the low-rate period returns. Essential loads may use it down to the reserve.</div>
       <div class="row"><span>Now</span><b>${esc(state)}</b></div>
       <div class="row"><span>Usable above the reserve</span><b>${usable === null ? "n/a" : usable.toFixed(1) + " kWh"}${cap ? " of " + cap.toFixed(1) + " kWh" : ""}</b></div>
       <div class="row"><span>Runway at the current draw<div class="sub">Charge above the reserve, shared out over the net house draw</div></span><b>${d.battery_runway_h === null || d.battery_runway_h === undefined ? "no draw on the battery" : esc(hours(d.battery_runway_h))}</b></div></div>`;
@@ -279,7 +279,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const now = this._nowMinutes();
     return `<div class="strip">${segs.map((s) => `<i style="width:${(s.len / 1440) * 100}%;background:${BAND_COLOUR[s.band]}" title="${esc(BAND[s.band])}"></i>`).join("")}<b style="left:${(now / 1440) * 100}%" title="Now"></b></div>
       <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-      <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
+      <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Low rate</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
   }
 
   _tariff(d, s, t) {
@@ -301,7 +301,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       const hm = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
       strip = `<div class="strip">${periods.map((x) => `<i style="width:${((x[1] - x[0]) / 1440) * 100}%;background:${col(x[2])}" title="${esc(pence(x[2]))}"></i>`).join("")}<b style="left:${(this._nowMinutes() / 1440) * 100}%" title="Now"></b></div>
         <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-        <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
+        <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Low rate</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
       const groups = {};
       const spans = {};
       periods.forEach((x) => { const k = x[2].toFixed(2); (spans[k] = spans[k] || []).push([x[0], x[1]]); });
@@ -325,7 +325,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="row"><span>Export rate<div class="sub">What a unit of solar is worth</div></span><b>${esc(pence(d.export_price))} ${tag(ok("export_rate_sensor"))}</b></div>
       <div class="row"><span>Gas</span><b>${esc(pence(d.gas_price))} ${tag(ok("gas_rate_sensor"))}</b></div>
       <div class="row"><span>Battery, per unit<div class="sub">Charged at the ${sched ? "lowest" : "typed night"} rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div></div>
-      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${src("offpeak_sensor") ? " The supplier's cheap-window flag decides when the cheap window is on." : ""}</div></div>`;
+      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${src("offpeak_sensor") ? " The supplier's low-rate flag decides when the low-rate period is on." : ""}</div></div>`;
   }
 
   _sources(rows) {

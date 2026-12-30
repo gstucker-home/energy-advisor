@@ -3,10 +3,10 @@
     "step": {
       "sources": {
         "title": "Live price sensors",
-        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. The rates schedule is the entity that lists every rate slot of the day with its start and end time (for Octopus Energy, the current day rates event); it gives the real rates and hours. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
+        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the low-rate (off-peak) flag, the export rate and the gas rate. The rates schedule is the entity that lists every rate slot of the day with its start and end time (for Octopus Energy, the current day rates event); it gives the real rates and hours. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
         "data": {
           "import_rate_sensor": "Import rate sensor",
-          "offpeak_sensor": "Cheap-window (off-peak) sensor",
+          "offpeak_sensor": "Low-rate (off-peak) sensor",
           "export_rate_sensor": "Export rate sensor",
           "gas_rate_sensor": "Gas rate sensor",
           "rates_sensor": "Rates schedule (today's rates)"
@@ -31,7 +31,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next cheap window.",
+        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next low-rate period.",
         "data": {
           "battery_enabled": "I have a battery",
           "battery_soc": "Battery charge sensor (%)",
@@ -52,7 +52,7 @@
           "solar_power_sensor": "Solar generation",
           "house_power_sensor": "House consumption",
           "grid_power_sensor": "Grid power",
-          "import_limit_kw": "Supply limit (kW), the headroom shown in the cheap window"
+          "import_limit_kw": "Supply limit (kW), the headroom shown in the low-rate period"
         }
       },
       "usage": {
@@ -82,10 +82,10 @@
       },
       "sources": {
         "title": "Live price sensors",
-        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
+        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the low-rate (off-peak) flag, the export rate and the gas rate. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
         "data": {
           "import_rate_sensor": "Import rate sensor",
-          "offpeak_sensor": "Cheap-window (off-peak) sensor",
+          "offpeak_sensor": "Low-rate (off-peak) sensor",
           "export_rate_sensor": "Export rate sensor",
           "gas_rate_sensor": "Gas rate sensor",
           "rates_sensor": "Rates schedule (today's rates)"
@@ -110,7 +110,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next cheap window.",
+        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next low-rate period.",
         "data": {
           "battery_enabled": "I have a battery",
           "battery_soc": "Battery charge sensor (%)",
@@ -131,7 +131,7 @@
           "solar_power_sensor": "Solar generation",
           "house_power_sensor": "House consumption",
           "grid_power_sensor": "Grid power",
-          "import_limit_kw": "Supply limit (kW), the headroom shown in the cheap window"
+          "import_limit_kw": "Supply limit (kW), the headroom shown in the low-rate period"
         }
       },
       "usage": {
