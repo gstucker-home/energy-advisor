@@ -11,7 +11,7 @@ from .options import SETTING_KEYS, clean
 
 BAD = ("unknown", "unavailable", "none", "")
 SOURCES = [
-    (CONF_IMPORT_RATE_SENSOR, "Import rate"), (CONF_OFFPEAK_SENSOR, "Cheap-window flag"), (CONF_EXPORT_RATE_SENSOR, "Export rate"),
+    (CONF_IMPORT_RATE_SENSOR, "Import rate"), (CONF_OFFPEAK_SENSOR, "Low-rate (off-peak) flag"), (CONF_EXPORT_RATE_SENSOR, "Export rate"),
     (CONF_GAS_RATE_SENSOR, "Gas rate"), (CONF_RATES_SENSOR, "Rates schedule"), (CONF_SOLAR_POWER, "Solar generation"), (CONF_HOUSE_POWER, "House consumption"),
     (CONF_GRID_POWER, "Grid power"), (CONF_BATTERY_SOC, "Battery charge"), (CONF_BATTERY_PSENSOR, "Battery power"),
     (CONF_BATTERY_CAP_SENSOR, "Battery capacity"), (CONF_GAS_METER, "Gas used yesterday"), (CONF_ELEC_METER, "Electricity used yesterday"),
