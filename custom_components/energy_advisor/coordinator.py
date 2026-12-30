@@ -7,6 +7,7 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -27,10 +28,32 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=60))
         self.entry = entry
+        self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.learned")
+        self.learned: dict = {}
+
+    async def async_load_learned(self) -> None:
+        self.learned = (await self._store.async_load()) or {}
 
     @property
     def opts(self) -> dict:
-        return {**DEFAULTS, **self.entry.options}
+        """The settings in use. With a live supplier rate, the day and night rates last seen from it replace the typed ones."""
+        o = {**DEFAULTS, **self.entry.options}
+        if o.get(CONF_IMPORT_RATE_SENSOR):
+            if self.learned.get("night") is not None:
+                o[CONF_RATE_NIGHT] = self.learned["night"]
+            if self.learned.get("day") is not None:
+                o[CONF_RATE_DAY] = self.learned["day"]
+        return o
+
+    def _learn(self, r: pricing.Readings) -> None:
+        """Remember what the supplier charges in the cheap window and outside it. Needs both the live rate and the supplier's own off-peak flag."""
+        if r.import_rate_p is None or r.off_peak is None or r.import_rate_p <= 0:
+            return
+        key = "night" if r.off_peak else "day"
+        value = round(r.import_rate_p, 3)
+        if self.learned.get(key) != value:
+            self.learned[key] = value
+            self._store.async_delay_save(lambda: self.learned, 10)
 
     @callback
     def async_listen(self) -> None:
@@ -88,10 +111,12 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
 
     async def _async_update_data(self) -> dict:
         r = self.readings()
+        self._learn(r)
         data = pricing.snapshot(dt_util.now(), self.opts, r)
         data["battery_soc"] = r.soc
         data["raw"] = {"soc": r.soc, "battery_w": r.battery_w, "solar_w": r.solar_w, "house_w": r.house_w, "grid_w": r.grid_w,
-                       "capacity_kwh": pricing.capacity_kwh(self.opts, r) or None}  # for the panel; not published as entities
+                       "capacity_kwh": pricing.capacity_kwh(self.opts, r) or None,
+                       "learned_day": self.learned.get("day"), "learned_night": self.learned.get("night")}  # for the panel; not published as entities
         for key, conf in (("gas_yesterday", CONF_GAS_METER), ("electricity_yesterday", CONF_ELEC_METER)):
             v = self._number(conf, pricing.to_kwh)
             data[key] = None if v is None else round(v, 3)
