@@ -141,9 +141,12 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._found_opts, found, self._lists = await _gather(self.hass)
         if not self._found_opts:
             return await self.async_step_sources()
-        summary = ", ".join(found) if found else "matching sensors"
-        menu = ["use_found", "review", "sources"] if found else ["review", "sources"]
-        return self.async_show_menu(step_id="start", menu_options=menu, description_placeholders={"found": summary})
+        self._summary = ", ".join(found) if found else "matching sensors"
+        self._menu = ["use_found", "review", "sources"] if found else ["review", "sources"]
+        return await self.async_step_start()
+
+    async def async_step_start(self, user_input=None):
+        return self.async_show_menu(step_id="start", menu_options=self._menu, description_placeholders={"found": self._summary})
 
     async def async_step_review(self, user_input=None):
         """One page with a short list for each field, the best guess already chosen."""
