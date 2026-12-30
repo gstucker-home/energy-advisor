@@ -126,6 +126,22 @@ async def _gather(hass):
     return {**generic, **known}, found, lists
 
 
+LABELS = {CONF_IMPORT_RATE_SENSOR: "Import rate", CONF_EXPORT_RATE_SENSOR: "Export rate", CONF_GAS_RATE_SENSOR: "Gas rate", CONF_OFFPEAK_SENSOR: "Low-rate (off-peak) flag",
+          CONF_RATES_SENSOR: "Rates schedule", CONF_SOLAR_POWER: "Solar power", CONF_HOUSE_POWER: "House power", CONF_GRID_POWER: "Grid power",
+          CONF_BATTERY_SOC: "Battery charge", CONF_BATTERY_PSENSOR: "Battery power", CONF_BATTERY_CAP_SENSOR: "Battery capacity"}
+
+
+def _summary(hass, opts):
+    lines = []
+    for k, label in LABELS.items():
+        eid = opts.get(k)
+        if eid:
+            st = hass.states.get(eid)
+            name = st.attributes.get("friendly_name", eid) if st else eid
+            lines.append(f"- **{label}:** {name}")
+    return "\n".join(lines) or "- nothing yet; choose your sensors on the Energy Advisor page"
+
+
 STEPS = {"sources": (SOURCE_KEYS, _sources_schema), "tariff": (TARIFF_KEYS, _tariff_schema), "battery": (BATTERY_KEYS, _battery_schema),
          "solar": (SOLAR_KEYS, _solar_schema), "usage": (USAGE_KEYS, _usage_schema)}
 ORDER = ["sources", "tariff", "battery", "solar", "usage"]
@@ -154,7 +170,8 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             opts = _merge({**self._opts, **self._found_opts}, user_input, keys)
             opts[CONF_BATTERY] = bool(opts.get(CONF_BATTERY_SOC))
-            return self.async_create_entry(title="Energy Advisor", data={}, options=opts)
+            self._final = opts
+            return await self.async_step_done()
         fields = {}
         for k in keys:
             ids = self._lists[k]
@@ -166,8 +183,14 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="review", data_schema=vol.Schema(fields))
 
     async def async_step_use_found(self, user_input=None):
-        opts = {**self._opts, **self._found_opts}
-        return self.async_create_entry(title="Energy Advisor", data={}, options=opts)
+        self._final = {**self._opts, **self._found_opts}
+        return await self.async_step_done()
+
+    async def async_step_done(self, user_input=None):
+        """Closing page: lists what was set up. Submitting it creates the entry."""
+        if user_input is not None:
+            return self.async_create_entry(title="Energy Advisor", data={}, options=self._final)
+        return self.async_show_form(step_id="done", data_schema=vol.Schema({}), description_placeholders={"summary": _summary(self.hass, self._final)})
 
     async def _step(self, name, user_input):
         keys, schema = STEPS[name]

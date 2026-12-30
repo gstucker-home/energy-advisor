@@ -87,6 +87,10 @@
           "battery_soc": "Battery charge",
           "battery_capacity_sensor": "Battery capacity"
         }
+      },
+      "done": {
+        "title": "Ready to set up",
+        "description": "Setup found and chose these sensors:\n\n{summary}\n\nPress Submit to finish. You can change any of it later under Settings on the Energy Advisor page, which is also where you add your loads (for example power plugs or air conditioner meters)."
       }
     },
     "abort": {
