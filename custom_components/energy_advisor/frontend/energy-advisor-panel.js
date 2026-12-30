@@ -37,12 +37,14 @@ const SECTIONS = [
     { k: "offpeak_sensor", t: "ent", dom: ["binary_sensor"], l: "Cheap-window (off-peak) flag", tip: "On while the cheap rate applies. If not chosen, the night hours below are used." },
     { k: "export_rate_sensor", t: "ent", dom: ["sensor"], l: "Export rate" },
     { k: "gas_rate_sensor", t: "ent", dom: ["sensor"], l: "Gas rate" },
-    { k: "rates_sensor", t: "ent", dom: ["event", "sensor"], l: "Rates schedule", tip: "The entity listing today's rate slots with their start, end and price. For Octopus Energy it is the 'current day rates' event. It gives the real rates and the real cheap hours." },
+    { k: "rates_sensor", t: "ent", dom: ["event", "sensor"], l: "Rates schedule", tip: "Leave on automatic and Energy Advisor looks for it in your supplier's integration. Or choose the entity that lists today's rate slots with start, end and price (for Octopus Energy, the 'current day rates' event). It gives the real rates and cheap hours." },
   ] },
   { id: "tariff", title: "Typed tariff", hideIfSupplier: true, note: "Only used while no supplier import-rate sensor is chosen above. The night rate is also the cost of charging the battery.", fields: RATE_FIELDS },
-  { id: "levels", title: "Price levels", note: "Where Cheap and Expensive begin, whatever the source of the price.", fields: [
+  { id: "levels", title: "Price levels", note: "Where Cheap and Expensive begin, whatever the source of the price. The two cheap-window times appear here only when your supplier gives no list of rate hours.", fields: [
     { k: "cheap_below", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Cheap at or below", tip: "At or under this price the level is Cheap." },
     { k: "expensive_above", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Expensive at or above", tip: "At or over this price the level is Expensive." },
+    { k: "night_start", t: "time", l: "Cheap window starts", tip: "Used to count down to the cheap window. Shown because your supplier gives no list of rate hours.", showIfSupplier: true },
+    { k: "night_end", t: "time", l: "Cheap window ends", showIfSupplier: true },
   ] },
   { id: "battery", title: "Battery", note: "Optional. Optional loads may only use the battery above the reserve plus the charge needed to run the house on typical load until the cheap window returns.", fields: [
     { k: "battery_enabled", t: "bool", l: "I have a home battery" },
@@ -134,6 +136,8 @@ class EnergyAdvisorPanel extends HTMLElement {
     } catch (e) { this._msg = { sec, ok: false, text: (e && e.message) || "Could not save." }; this._render(true); }
   }
 
+  _autoSched() { return !!((this._status && this._status.sources) || []).some((r) => r.key === "rates_sensor" && r.set && r.auto); }
+
   /* ---------- form pieces ---------- */
   _control(f, cur) {
     if (f.t === "bool") return `<input type="checkbox" data-k="${f.k}" ${cur ? "checked" : ""}>`;
@@ -141,7 +145,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     if (f.t === "num") return `<input type="number" data-k="${f.k}" min="${f.lo}" max="${f.hi}" step="${f.st}" value="${esc(cur ?? "")}" style="width:96px"> <span class="sub" style="display:inline">${esc(f.u || "")}</span>`;
     const st = this._hass.states, opts = Object.keys(st).filter((id) => f.dom.includes(id.split(".")[0])).map((id) => [id, st[id].attributes.friendly_name || id]).sort((a, b) => a[1].localeCompare(b[1]));
     if (cur && !opts.some((o) => o[0] === cur)) opts.unshift([cur, cur]);
-    return `<select data-k="${f.k}"><option value="">(none)</option>${opts.map((o) => `<option value="${esc(o[0])}" ${o[0] === cur ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+    return `<select data-k="${f.k}"><option value="">${f.k === "rates_sensor" && this._autoSched() ? "(found automatically)" : "(none)"}</option>${opts.map((o) => `<option value="${esc(o[0])}" ${o[0] === cur ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
   }
 
   _fields(fields, o) {
@@ -160,7 +164,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const unit = /\/(k|M)Wh$/i, st = this._hass.states, skip = /gas|export|energy_advisor|climate_control/;
     const imports = o.import_rate_sensor ? [] : Object.keys(st).filter((id) => id.startsWith("sensor.") && unit.test(st[id].attributes.unit_of_measurement || "") && num(st[id].state) !== null && !skip.test(id)).slice(0, 5)
       .map((id) => [id, st[id].attributes.friendly_name || id, "import_rate_sensor", "Import rate"]);
-    const sched = o.rates_sensor ? [] : Object.keys(st).filter((id) => /^(event|sensor)\./.test(id) && /current_day_rates$/.test(id) && Array.isArray(st[id].attributes.rates) && !skip.test(id)).slice(0, 3)
+    const sched = o.rates_sensor || this._autoSched() ? [] : Object.keys(st).filter((id) => /^(event|sensor)\./.test(id) && /current_day_rates$/.test(id) && Array.isArray(st[id].attributes.rates) && !skip.test(id)).slice(0, 3)
       .map((id) => [id, st[id].attributes.friendly_name || id, "rates_sensor", "Rates schedule"]);
     const c = imports.concat(sched);
     if (!c.length) return o.import_rate_sensor && o.rates_sensor ? "" : `<div class="sub" style="margin:6px 0"><b>No supplier price sensors found.</b> If you add a supplier integration to Home Assistant later, come back here and choose its sensors.</div>`;
@@ -237,7 +241,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const head = sched
       ? `<div class="sub">Every rate and its hours come from your supplier's rates schedule, so there is nothing to type.</div>`
       : live
-        ? `<div class="sub">The current, export and gas rates come from your supplier's sensors. <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its rates schedule in Settings</a> to see today's rates and their hours.</div>`
+        ? `<div class="sub">The current, export and gas rates come from your supplier's sensors. No list of today's rates and hours was found in its integration. <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose one in Settings</a> if it has one.</div>`
         : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
     let strip = "", rateRows = "";
     if (sched) {
@@ -357,7 +361,7 @@ class EnergyAdvisorPanel extends HTMLElement {
   _applySupplier() {
     const val = (k) => { const e = this.shadowRoot.querySelector(`[data-k="${k}"]`); return e ? e.value : null; };
     if (val("import_rate_sensor") === null) return;
-    const supplier = !!val("import_rate_sensor"), sched = !!val("rates_sensor");
+    const supplier = !!val("import_rate_sensor"), sched = !!val("rates_sensor") || this._autoSched();
     this.shadowRoot.querySelectorAll("[data-hide-if-supplier]").forEach((e) => { e.style.display = supplier ? "none" : ""; });
     this.shadowRoot.querySelectorAll("[data-show-if-supplier]").forEach((e) => { e.style.display = supplier && !sched ? "" : "none"; });
   }

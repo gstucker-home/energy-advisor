@@ -7,6 +7,7 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -27,6 +28,7 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=60))
         self.entry = entry
+        self.sched_entity: str | None = None  # the schedule entity in use, chosen or found
         self.slots: list = []                # [(start, end, pence)] from the rates schedule, empty when none is chosen
 
     @property
@@ -43,6 +45,7 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
         """Recompute when a chosen sensor changes; the one-minute timer covers the clock (night window, protected charge)."""
         watched = [self.opts[k] for k in SOURCE_KEYS if self.opts.get(k)]
         if self.opts.get(CONF_RATES_SENSOR):
+            self.sched_entity = self.opts[CONF_RATES_SENSOR]
             watched += [e for e in self._schedule_ids() if e not in watched]
         if watched:
             @callback
@@ -77,9 +80,39 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
             return None
         return {"on": True, "off": False}.get(str(st.state).lower())
 
+    @staticmethod
+    def _when(x):
+        return x if hasattr(x, "year") else dt_util.parse_datetime(str(x))
+
+    def _slots_of(self, eid: str) -> list:
+        st = self.hass.states.get(eid)
+        return pricing.parse_slots(dict(st.attributes), self._when) if st else []
+
+    def _find_schedule(self, import_rate_p: float | None) -> str | None:
+        """The rates schedule when none is chosen: among the entities of the same integration as the import-rate sensor, the one with a list of
+        rate slots whose price right now is the import rate. Nothing is guessed from names, so it works for any supplier. None when no entity
+        or more than one qualifies."""
+        imp = self.opts.get(CONF_IMPORT_RATE_SENSOR)
+        reg = er.async_get(self.hass)
+        entry = reg.async_get(imp) if imp else None
+        if entry is None or entry.config_entry_id is None or import_rate_p is None:
+            return None
+        now, hits = dt_util.now(), []
+        for e in er.async_entries_for_config_entry(reg, entry.config_entry_id):
+            if e.entity_id == imp:
+                continue
+            slots = self._slots_of(e.entity_id)
+            current = pricing.schedule_now(slots, now) if slots else None
+            if current is None:
+                continue
+            f = pricing.schedule_factor([s[2] for s in slots], current, import_rate_p)
+            if abs(current * f - import_rate_p) < 0.01:
+                hits.append(e.entity_id)
+        return hits[0] if len(hits) == 1 else None
+
     def _schedule_ids(self) -> list[str]:
-        """The rates entity, plus tomorrow's when the integration publishes one beside it (Octopus: current_day_rates and next_day_rates)."""
-        eid = self.opts.get(CONF_RATES_SENSOR)
+        """The schedule entity, plus tomorrow's when the integration publishes it as a separate entity beside it (Octopus: next_day_rates)."""
+        eid = self.sched_entity
         if not eid:
             return []
         ids = [eid]
@@ -89,23 +122,21 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
 
     def _read_schedule(self, import_rate_p: float | None) -> list:
         """Every rate slot the supplier lists, as (start, end, pence). The values carry no unit, so it is taken from the import-rate sensor."""
-        raw = []
+        chosen, kept = self.opts.get(CONF_RATES_SENSOR), self.sched_entity
+        if chosen:
+            self.sched_entity = chosen
+        elif kept and pricing.schedule_now(self._slots_of(kept), dt_util.now()) is not None:
+            self.sched_entity = kept            # found earlier and still listing the current slot: no need to search again
+        else:
+            self.sched_entity = self._find_schedule(import_rate_p)
+        found: dict = {}
         for eid in self._schedule_ids():
-            st = self.hass.states.get(eid)
-            for slot in (st.attributes.get("rates") if st else None) or []:
-                try:
-                    start = dt_util.parse_datetime(str(slot["start"])) if not hasattr(slot["start"], "year") else slot["start"]
-                    end = dt_util.parse_datetime(str(slot["end"])) if not hasattr(slot["end"], "year") else slot["end"]
-                    value = float(next(slot[k] for k in ("value_inc_vat", "value", "price", "rate") if k in slot))
-                except (KeyError, StopIteration, TypeError, ValueError):
-                    continue
-                if start and end:
-                    raw.append((start, end, value))
+            for s, e, v in self._slots_of(eid):
+                found[s] = (s, e, v)
+        raw = [found[k] for k in sorted(found)]
         if not raw:
             return []
-        raw.sort(key=lambda s: s[0])
-        now = dt_util.now()
-        factor = pricing.schedule_factor([s[2] for s in raw], pricing.schedule_now(raw, now), import_rate_p)
+        factor = pricing.schedule_factor([s[2] for s in raw], pricing.schedule_now(raw, dt_util.now()), import_rate_p)
         return [(s, e, round(v * factor, 4)) for s, e, v in raw]
 
     def readings(self) -> pricing.Readings:

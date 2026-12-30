@@ -83,6 +83,35 @@ def hours_until_cheap(now: datetime, o: dict, r: Readings | None = None) -> floa
     return ((start - n) % 1440) / 60.0
 
 
+_START, _END = ("start", "start_time", "from", "starts_at", "startsAt"), ("end", "end_time", "till", "to", "ends_at", "endsAt")
+_VALUE = ("value_inc_vat", "value", "price", "per_kwh", "rate", "total")
+
+
+def parse_slots(attrs: dict, parse) -> list:
+    """Rate slots found in an entity's attributes, whatever the supplier calls them: every list of items that have a start, an end and a price
+    (Octopus 'rates', Nordpool 'raw_today' and 'raw_tomorrow', Amber 'forecasts'...). [(start, end, value)] sorted and without repeats.
+    `parse` turns a start or end (text or datetime) into an aware datetime, or None. Values are left in the supplier's own unit."""
+    found: dict = {}
+    for val in (attrs or {}).values():
+        if not isinstance(val, (list, tuple)):
+            continue
+        for item in val:
+            if not isinstance(item, dict):
+                continue
+            s = next((item[k] for k in _START if k in item), None)
+            e = next((item[k] for k in _END if k in item), None)
+            v = next((item[k] for k in _VALUE if k in item and not isinstance(item[k], (dict, list))), None)
+            if s is None or e is None or v is None:
+                continue
+            try:
+                start, end, value = parse(s), parse(e), float(v)
+            except (TypeError, ValueError):
+                continue
+            if start and end and end > start:
+                found[start] = (start, end, value)
+    return [found[k] for k in sorted(found)]
+
+
 def schedule_factor(slot_values: list[float], now_value: float | None, import_rate_p: float | None) -> float:
     """Pence per unit of a schedule's values. The schedule has no unit of its own, so use the import-rate sensor (which has one):
     pick 100 (values in pounds) or 1 (already pence) so the slot for right now matches it. Without a sensor, values under 5 are pounds."""

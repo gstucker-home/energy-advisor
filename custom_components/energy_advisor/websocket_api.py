@@ -37,9 +37,12 @@ def ws_status(hass, connection, msg):
     rows = []
     for key, label in SOURCES:
         eid = o.get(key)
+        auto = key == CONF_RATES_SENSOR and not eid and coordinator.slots and coordinator.sched_entity
+        if auto:
+            eid, label = coordinator.sched_entity, "Rates schedule (found automatically)"
         st = hass.states.get(eid) if eid else None
         rows.append({"key": key, "label": label, "entity": eid, "name": (st.attributes.get("friendly_name") if st else None) or eid,
-                     "set": bool(eid), "state": (f"{len(st.attributes.get('rates') or [])} rate slots" if key == CONF_RATES_SENSOR and st else st.state if st else None), "unit": st.attributes.get("unit_of_measurement") if st else None,
+                     "set": bool(eid), "auto": bool(auto), "state": (f"{len(st.attributes.get('rates') or [])} rate slots" if key == CONF_RATES_SENSOR and st else st.state if st else None), "unit": st.attributes.get("unit_of_measurement") if st else None,
                      "ok": st is not None and str(st.state).lower() not in BAD})
     entities = {}
     for key in ENTITY_KEYS:

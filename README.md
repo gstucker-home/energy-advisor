@@ -20,7 +20,7 @@ Energy Advisor only reads sensors you choose in its Settings tab. Nothing is tie
 
 - **Import, export and gas rate sensors**: the price right now. Pounds, pence, cents, per kWh or per MWh are all understood.
 - **Cheap-window flag**: a binary sensor that is on while the cheap rate applies.
-- **Rates schedule**: the entity that lists every rate slot of the day with its start, end and price (for Octopus Energy, the "current day rates" event; tomorrow's "next day rates" is read automatically). With it, the Tariff card shows the real rates and hours, the time until the next cheap slot is exact, and the battery's charging cost is the lowest rate in the schedule.
+- **Rates schedule**: the entity that lists every rate slot of the day with its start, end and price. If you do not choose one, Energy Advisor looks in the same integration as your import-rate sensor for the entity whose price right now equals your import rate, so no names are guessed and any supplier works. It reads the common layouts (Octopus Energy "rates", Nordpool "raw_today" and "raw_tomorrow", Amber "forecasts", and similar lists with a start, an end and a price). With a schedule, the Tariff card shows the real rates and hours, the time until the next cheap slot is exact, and the battery's charging cost is the lowest rate in it. A supplier with no such list needs the cheap-window times typed in.
 - **Solar, house consumption, grid and battery sensors**: for headroom and the protected battery charge.
 
 With no supplier sensors chosen, the rates and hours typed in Settings (or the Edit rates button on the Tariff card) are used instead.

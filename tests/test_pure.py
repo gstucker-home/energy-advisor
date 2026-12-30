@@ -80,4 +80,23 @@ assert abs(pricing.hours_until_cheap(D(0, 15), oo, R(schedule=slots)) - 0.25) < 
 assert abs(pricing.hours_until_cheap(D(14), oo, R(schedule=slots, off_peak=False)) - 10.5) < 1e-9 and pricing.hours_until_cheap(D(14), oo, R(schedule=slots, off_peak=True)) == 0.0
 assert abs(pricing.hours_until_cheap(D(14), {**o, CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00"}, R()) - 10.5) < 1e-9  # no schedule: typed hours as before
 
+# reading slots from any supplier's layout
+from datetime import datetime as _dt
+P = lambda x: x if hasattr(x, "year") else _dt.fromisoformat(str(x).replace("Z", "+00:00"))
+octo = {"rates": [{"start": "2026-12-30T00:00:00+00:00", "end": "2026-12-30T00:30:00+00:00", "value_inc_vat": 0.3049, "is_capped": False},
+                  {"start": "2026-12-30T00:30:00+00:00", "end": "2026-12-30T01:00:00+00:00", "value_inc_vat": 0.126841}], "min_rate": 0.12, "mpan": "1"}
+got = pricing.parse_slots(octo, P)
+assert [(s.hour, s.minute, v) for s, e, v in got] == [(0, 0, 0.3049), (0, 30, 0.126841)]
+nord = {"raw_today": [{"start": D(0), "end": D(1), "value": 85.5}, {"start": D(1), "end": D(2), "value": 70.0}],
+        "raw_tomorrow": [{"start": D(0, 0, 31), "end": D(1, 0, 31), "value": 60.0}], "today": [85.5, 70.0], "unit": "EUR/MWh"}
+got = pricing.parse_slots(nord, P)
+assert len(got) == 3 and got[0][2] == 85.5 and got[2][0].day == 31                      # datetimes as well as text; today + tomorrow; plain number lists ignored
+amber = {"forecasts": [{"start_time": "2026-12-30T10:00:00Z", "end_time": "2026-12-30T10:30:00Z", "per_kwh": 21.4}]}
+assert pricing.parse_slots(amber, P)[0][2] == 21.4
+assert pricing.parse_slots({"rates": [{"start": "x", "end": "y", "value": 1}]}, lambda x: None) == []     # unreadable times: nothing, no crash
+assert pricing.parse_slots({"rates": [{"start": "2026-12-30T01:00:00+00:00", "end": "2026-12-30T00:00:00+00:00", "value": 1}]}, P) == []  # end before start
+assert pricing.parse_slots({"state_class": "measurement", "friendly_name": "x"}, P) == [] and pricing.parse_slots(None, P) == []
+dup = {"a": [{"start": D(0), "end": D(1), "value": 5.0}], "b": [{"start": D(0), "end": D(1), "value": 5.0}]}
+assert len(pricing.parse_slots(dup, P)) == 1
+
 print("all pure tests passed")
