@@ -38,10 +38,11 @@ const SECTIONS = [
     { k: "export_rate_sensor", t: "ent", dom: ["sensor"], l: "Export rate" },
     { k: "gas_rate_sensor", t: "ent", dom: ["sensor"], l: "Gas rate" },
   ] },
-  { id: "tariff", title: "Typed tariff", note: "Used for anything without a live sensor above, and as a fallback if a sensor stops answering. The night rate is also the cost of charging the battery.", fields: RATE_FIELDS.concat([
+  { id: "tariff", title: "Typed tariff", hideIfSupplier: true, note: "Only used while no supplier import-rate sensor is chosen above. The night rate is also the cost of charging the battery.", fields: RATE_FIELDS },
+  { id: "levels", title: "Price levels", note: "Where Cheap and Expensive begin, whatever the source of the price.", fields: [
     { k: "cheap_below", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Cheap at or below", tip: "At or under this price the level is Cheap." },
     { k: "expensive_above", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Expensive at or above", tip: "At or over this price the level is Expensive." },
-  ]) },
+  ] },
   { id: "battery", title: "Battery", note: "Optional. Optional loads may only use the battery above the reserve plus the charge needed to run the house on typical load until the cheap window returns.", fields: [
     { k: "battery_enabled", t: "bool", l: "I have a home battery" },
     { k: "battery_soc", t: "ent", dom: ["sensor"], l: "Charge sensor (%)" },
@@ -50,6 +51,7 @@ const SECTIONS = [
     { k: "battery_capacity_sensor", t: "ent", dom: ["sensor"], l: "Capacity sensor (kWh)" },
     { k: "battery_kwh", t: "num", lo: 0, hi: 100, st: 0.1, u: "kWh", l: "Capacity if there is no sensor" },
     { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output (0 = assume 5 kW)" },
+    { k: "rate_night", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Night rate (cost of charging)", tip: "What a unit put into the battery costs. Shown here because the typed tariff is hidden while a supplier sensor is chosen.", showIfSupplier: true },
     { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency" },
     { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Never counted as available." },
     { k: "typical_load_w", t: "num", lo: 50, hi: 10000, st: 10, u: "W", l: "Typical house load", tip: "Average draw, used to keep enough charge for the hours before cheap power returns." },
@@ -73,6 +75,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     this._status = null; this._lastStatus = 0; this._busy = false; this._error = null;
     this._tab = "info"; this._modal = false; this._msg = null; this._rendered = false;
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
+    this.shadowRoot.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.k === "import_rate_sensor") this._applySupplier(); });
   }
   set hass(h) { this._hass = h; this._tick(); }
   set narrow(_v) {}
@@ -113,6 +116,8 @@ class EnergyAdvisorPanel extends HTMLElement {
     const options = {};
     for (const inp of box.querySelectorAll("[data-k]")) {
       const k = inp.dataset.k;
+      const row = inp.closest("[data-show-if-supplier]");
+      if (row && row.style.display === "none") continue; // a hidden duplicate must not overwrite the real field
       if (inp.type === "checkbox") options[k] = inp.checked;
       else if (inp.type === "number") { if (inp.value === "") { this._msg = { sec, ok: false, text: "Fill in every number." }; this._render(true); return; } options[k] = Number(inp.value); }
       else options[k] = inp.value;
@@ -138,12 +143,12 @@ class EnergyAdvisorPanel extends HTMLElement {
   }
 
   _fields(fields, o) {
-    return fields.map((f) => `<div class="frow"><label>${esc(f.l)}${f.tip ? `<div class="sub">${esc(f.tip)}</div>` : ""}</label><span>${this._control(f, o[f.k])}</span></div>`).join("");
+    return fields.map((f) => `<div class="frow"${f.showIfSupplier ? " data-show-if-supplier" : ""}><label>${esc(f.l)}${f.tip ? `<div class="sub">${esc(f.tip)}</div>` : ""}</label><span>${this._control(f, o[f.k])}</span></div>`).join("");
   }
 
   _section(sec, o) {
     const m = this._msg && this._msg.sec === sec.id ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
-    return `<div class="card" data-sec="${sec.id}"><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${this._fields(sec.fields, o)}
+    return `<div class="card" data-sec="${sec.id}"${sec.hideIfSupplier ? " data-hide-if-supplier" : ""}><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${this._fields(sec.fields, o)}
       <div class="actions"><button class="bt on" data-act="save" data-sec="${sec.id}">Save</button>${m}</div></div>`;
   }
 
@@ -304,6 +309,16 @@ class EnergyAdvisorPanel extends HTMLElement {
     else body = this._tab === "settings" ? this._settingsTab(this._status) : this._info(this._status);
     root.innerHTML = css + `<div class="wrap">${tabs}${body}</div>` + (this._modal && this._status ? this._modalHtml(this._status) : "");
     this._rendered = true;
+    this._applySupplier();
+  }
+
+  /* With a supplier import-rate sensor chosen the typed tariff is not used, so it is hidden (and the battery's night rate shown instead). */
+  _applySupplier() {
+    const sel = this.shadowRoot.querySelector('[data-k="import_rate_sensor"]');
+    if (!sel) return;
+    const supplier = !!sel.value;
+    this.shadowRoot.querySelectorAll("[data-hide-if-supplier]").forEach((e) => { e.style.display = supplier ? "none" : ""; });
+    this.shadowRoot.querySelectorAll("[data-show-if-supplier]").forEach((e) => { e.style.display = supplier ? "" : "none"; });
   }
 }
 customElements.define("energy-advisor-panel", EnergyAdvisorPanel);
