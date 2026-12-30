@@ -14,6 +14,12 @@ config and options flow, and the pricing and headroom maths (`pricing.py`, inclu
 Not done: the entities themselves, the recompute coordinator that reads the chosen sensors, and importing
 settings from Climate Control.
 
+## Install
+
+With [HACS](https://hacs.xyz): HACS, three-dot menu, Custom repositories, add `https://github.com/gstucker-home/energy-advisor` as an Integration, then download Energy Advisor and restart Home Assistant. Then Settings, Devices & services, Add integration, Energy Advisor. A sidebar entry "Energy Advisor" appears once it is set up.
+
+Manually: copy `custom_components/energy_advisor` into your Home Assistant `custom_components` folder and restart.
+
 ## Where the figures come from
 
 Energy Advisor only reads sensors you choose in its Settings tab. Nothing is tied to one supplier or inverter, and each sensor's own unit is used.
