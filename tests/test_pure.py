@@ -112,4 +112,16 @@ assert d["stale"] is False and all(d[k] is None for k in pricing.CHEAP_KEYS) and
 d = pricing.hold_or_blank(fresh(), None, None, ["house_power_sensor", "battery_soc"])           # just restarted: nothing to hold
 assert all(d[k] is None for k in pricing.CHEAP_KEYS) and d["incomplete"] == ["house_power_sensor", "battery_soc"]
 
+# loads: named power sensors
+okp = lambda v, d: isinstance(v, str) and v.startswith("sensor.") and "sensor" in d
+good = [{"name": " A/C lounge ", "entity": "sensor.ac_lounge_power"}, {"name": "Freezer", "entity": "sensor.freezer_power", "junk": 1}]
+new, err = options.clean({"x": 1}, {CONF_LOADS: good}, okp)
+assert err is None and new[CONF_LOADS] == [{"name": "A/C lounge", "entity": "sensor.ac_lounge_power"}, {"name": "Freezer", "entity": "sensor.freezer_power"}] and new["x"] == 1
+assert options.clean({}, {CONF_LOADS: []}, okp)[0] == {CONF_LOADS: []}                                # removing the last load
+for bad in ("sensor.a", [{"name": "", "entity": "sensor.a"}], [{"name": "x" * 41, "entity": "sensor.a"}], [{"name": "A", "entity": "light.a"}],
+            [{"name": "A", "entity": None}], [{"name": "A", "entity": "sensor.a"}, {"name": "B", "entity": "sensor.a"}], ["sensor.a"],
+            [{"name": str(i), "entity": f"sensor.s{i}"} for i in range(31)]):
+    assert options.clean({}, {CONF_LOADS: bad}, okp)[0] is None, bad
+assert len(options.clean({}, {CONF_LOADS: [{"name": str(i), "entity": f"sensor.s{i}"} for i in range(30)]}, okp)[0][CONF_LOADS]) == 30
+
 print("all pure tests passed")

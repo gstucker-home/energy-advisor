@@ -71,7 +71,7 @@ const SECTIONS = [
 /* Which kind of entity each sensor field can use, so a dropdown offers a handful of sensors and not every entity in Home Assistant. */
 const FILTER = { import_rate_sensor: "price", export_rate_sensor: "price", gas_rate_sensor: "price", offpeak_sensor: "flag", rates_sensor: "schedule",
   battery_soc: "percent", battery_power_sensor: "power", battery_capacity_sensor: "energy", solar_power_sensor: "power", house_power_sensor: "power",
-  grid_power_sensor: "power", gas_meter_sensor: "energy", electricity_meter_sensor: "energy" };
+  grid_power_sensor: "power", gas_meter_sensor: "energy", electricity_meter_sensor: "energy", load_entity: "power" };
 const OWN = /^(sensor|binary_sensor)\.(energy_advisor|climate_control)_/;
 const hasSlots = (a) => Object.values(a || {}).some((v) => Array.isArray(v) && v.some((x) => x && typeof x === "object" && ["start", "start_time", "from", "starts_at", "startsAt"].some((k) => k in x) && ["end", "end_time", "till", "to", "ends_at", "endsAt"].some((k) => k in x)));
 const KIND = {
@@ -123,6 +123,8 @@ class EnergyAdvisorPanel extends HTMLElement {
     else if (act === "rates") { this._modal = true; this._msg = null; this._render(true); }
     else if (act === "close") { this._modal = false; this._msg = null; this._render(true); }
     else if (act === "save") this._save(el.dataset.sec);
+    else if (act === "addload") { const l = this.shadowRoot.querySelector(".loadlist"); if (l) { l.insertAdjacentHTML("beforeend", this._loadRow({})); this._fillSelects(); } }
+    else if (act === "rmload") { const r = el.closest(".loadrow"); if (r) r.remove(); }
     else if (act === "showall") { this._showAll = el.checked; this._fillSelects(); }
     else if (act === "use") { const s = this.shadowRoot.querySelector(`[data-k="${el.dataset.k}"]`); if (s) { s.value = el.dataset.v; s.dispatchEvent(new Event("change", { bubbles: true })); s.scrollIntoView({ block: "center" }); } }
   }
@@ -131,7 +133,17 @@ class EnergyAdvisorPanel extends HTMLElement {
     const box = this.shadowRoot.querySelector(`[data-sec="${sec}"]`);
     if (!box) return;
     const options = {};
-    for (const inp of box.querySelectorAll("[data-k]")) {
+    if (sec === "loads") {
+      const loads = [];
+      for (const row of box.querySelectorAll(".loadrow")) {
+        const name = row.querySelector("[data-load=name]").value.trim(), entity = row.querySelector("select").value;
+        if (!name && !entity) continue;
+        if (!name || !entity) { this._msg = { sec, ok: false, text: "Each load needs a name and a power sensor." }; this._render(true); return; }
+        loads.push({ name, entity });
+      }
+      options.loads = loads;
+    }
+    if (sec !== "loads") for (const inp of box.querySelectorAll("[data-k]")) {
       const k = inp.dataset.k;
       if (inp.type === "checkbox") options[k] = inp.checked;
       else if (inp.type === "number") { if (inp.value === "") { this._msg = { sec, ok: false, text: "Fill in every number." }; this._render(true); return; } options[k] = Number(inp.value); }
@@ -344,11 +356,42 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="stack">${this._tariff(d, s, t)}${this._sources(s.sources)}</div>`;
   }
 
+  _loadsTab(s) {
+    const loads = s.loads || [], d = s.data || {}, raw = d.raw || {}, eff = num(d.effective_price);
+    if (!loads.length) return `<div class="card" style="margin-top:14px"><h2>Loads</h2><div class="sub">No loads added yet. A load is any single device or circuit with its own power sensor: a CT clamp on the air conditioners, a smart plug, a sub-meter. Add them in Settings and they appear here with what each is drawing and what it costs to run.</div>
+      <div class="actions"><button class="bt on" data-act="tab" data-tab="settings">Add loads in Settings</button></div></div>`;
+    const house = num(raw.house_w), ok = loads.filter((l) => l.ok), metered = ok.reduce((a, l) => a + l.watts, 0);
+    const rest = house === null ? null : house - metered, scale = Math.max(house || 0, metered, 1);
+    const perHour = (w) => (eff === null ? "n/a" : (w / 1000 * eff).toFixed(1) + "p/h");
+    const rows = loads.slice().sort((a, b) => (b.watts ?? -1) - (a.watts ?? -1)).map((l) => `<div class="row"><span>${esc(l.name)}<div class="sub">${esc(l.entity)}</div>
+        ${l.ok ? `<div class="bar" style="margin-top:4px"><i style="width:${Math.max(0, Math.min(100, (l.watts / scale) * 100))}%;background:#1565c0"></i></div>` : ""}</span>
+        <span style="text-align:right">${l.ok ? `<b>${esc(watts(l.watts))}</b><div class="sub">${esc(perHour(l.watts))} at ${esc(pence(eff))}</div>` : `<span class="badge bad">not available</span>`}</span></div>`).join("");
+    return `<div class="note">Individual loads with their own power sensor. Their power is part of the house load, not extra to it.</div>
+      <div class="grid2">
+        <div class="card"><h2>Where the house load goes</h2>
+          <div class="row"><span>House load<div class="sub">Everything the house is drawing, not including power into the battery</div></span><b>${esc(watts(house))}</b></div>
+          <div class="row"><span>Metered loads<div class="sub">The loads listed here</div></span><b>${esc(watts(metered))}</b></div>
+          <div class="row"><span>Everything else<div class="sub">${rest !== null && rest < 0 ? "Below zero: the sensors disagree a little, or a metered load is also being counted elsewhere" : "Not metered individually"}</div></span><b>${rest === null ? "n/a" : esc(watts(Math.max(0, rest)))}</b></div>
+          <div class="sub" style="margin-top:6px">Cost per hour uses the price of the next unit, ${esc(pence(eff))}.</div></div>
+        <div class="card"><div class="hdr"><h2>Metered loads</h2><button class="bt" data-act="tab" data-tab="settings">Change</button></div>${rows}</div></div>`;
+  }
+
+  _loadRow(l) {
+    return `<div class="frow loadrow"><input type="text" data-load="name" maxlength="40" placeholder="Name, e.g. A/C lounge" value="${esc(l.name || "")}" style="flex:1;min-width:110px"><select data-k="load_entity" data-cur="${esc(l.entity || "")}" style="max-width:230px;font:inherit;font-size:13px"></select><button class="bt" data-act="rmload">Remove</button></div>`;
+  }
+
+  _loadsSection(o) {
+    const m = this._msg && this._msg.sec === "loads" ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
+    return `<div class="card" data-sec="loads"><h2>Loads</h2><div class="sub">Power sensors of individual loads: a CT clamp on the air conditioners, a smart plug, a sub-meter. Give each a name. Any sensor in W or kW works. They are shown on the Loads tab.</div>
+      <div class="loadlist">${(o.loads || []).map((l) => this._loadRow(l)).join("")}</div>
+      <div class="actions"><button class="bt" data-act="addload">Add a load</button><button class="bt on" data-act="save" data-sec="loads">Save</button>${m}</div></div>`;
+  }
+
   _settingsTab(s) {
     const o = s.options || {};
     return `<div class="note">Everything Energy Advisor works from. Saving a section reloads Energy Advisor for a few seconds. It only ever reads these sensors.
       <label style="margin-left:12px;white-space:nowrap"><input type="checkbox" data-act="showall" ${this._showAll ? "checked" : ""}> Show all sensors in the lists</label></div>
-      <div class="grid2">${SECTIONS.map((sec) => this._section(sec, o)).join("")}</div>`;
+      <div class="grid2">${SECTIONS.map((sec) => this._section(sec, o)).join("")}${this._loadsSection(o)}</div>`;
   }
 
   _modalHtml(s) {
@@ -400,11 +443,11 @@ class EnergyAdvisorPanel extends HTMLElement {
       .overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
       .pop{width:100%;max-width:480px;max-height:90vh;overflow:auto}
     </style>`;
-    const tabs = `<div class="top"><h1>Energy Advisor</h1><div class="tabs"><button class="tab ${this._tab === "info" ? "on" : ""}" data-act="tab" data-tab="info">Info</button><button class="tab ${this._tab === "settings" ? "on" : ""}" data-act="tab" data-tab="settings">Settings</button></div></div>`;
+    const tabs = `<div class="top"><h1>Energy Advisor</h1><div class="tabs"><button class="tab ${this._tab === "info" ? "on" : ""}" data-act="tab" data-tab="info">Info</button><button class="tab ${this._tab === "loads" ? "on" : ""}" data-act="tab" data-tab="loads">Loads</button><button class="tab ${this._tab === "settings" ? "on" : ""}" data-act="tab" data-tab="settings">Settings</button></div></div>`;
     let body;
     if (this._error && !this._status) body = `<div class="card"><div class="sub">${esc(this._error)}</div></div>`;
     else if (!this._status) body = `<div class="sub">Loading...</div>`;
-    else body = this._tab === "settings" ? this._settingsTab(this._status) : this._info(this._status);
+    else body = this._tab === "settings" ? this._settingsTab(this._status) : this._tab === "loads" ? this._loadsTab(this._status) : this._info(this._status);
     root.innerHTML = css + `<div class="wrap">${tabs}${body}</div>` + (this._modal && this._status ? this._modalHtml(this._status) : "");
     this._rendered = true;
     this._fillSelects();

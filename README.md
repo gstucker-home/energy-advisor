@@ -24,3 +24,7 @@ Energy Advisor only reads sensors you choose in its Settings tab. Nothing is tie
 - **Solar, house consumption, grid and battery sensors**: for headroom and the protected battery charge.
 
 With no supplier sensors chosen, the rates and hours typed in Settings (or the Edit rates button on the Tariff card) are used instead.
+
+## Loads
+
+The Loads tab lists individual loads that have their own power sensor (a CT clamp on the air conditioners, a smart plug, a sub-meter). Add them under Settings, Loads: a name and any sensor in W or kW. Each shows what it is drawing now, its share of the house load, and what it costs to run per hour at the current price of the next unit. Their power is part of the house load, so the tab also shows how much of the house load is not metered individually.

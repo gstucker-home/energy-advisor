@@ -17,7 +17,27 @@ ENTS = {  # setting: allowed entity domains. An empty value removes the setting.
     CONF_SOLAR_POWER: ("sensor",), CONF_HOUSE_POWER: ("sensor",), CONF_GRID_POWER: ("sensor",),
     CONF_GAS_METER: ("sensor",), CONF_ELEC_METER: ("sensor",),
 }
-SETTING_KEYS = list(NUM) + list(TIMES) + list(BOOLS) + list(ENTS)
+MAX_LOADS = 30
+SETTING_KEYS = list(NUM) + list(TIMES) + list(BOOLS) + list(ENTS) + [CONF_LOADS]
+
+
+def clean_loads(value, entity_ok) -> tuple[list | None, str | None]:
+    """A list of loads [{'name', 'entity'}], each a named power sensor. (None, message) when anything is wrong."""
+    if not isinstance(value, list) or len(value) > MAX_LOADS:
+        return None, f"loads must be a list of at most {MAX_LOADS}"
+    out, seen = [], set()
+    for item in value:
+        name = str(item.get("name", "")).strip() if isinstance(item, dict) else ""
+        entity = item.get("entity") if isinstance(item, dict) else None
+        if not name or len(name) > 40:
+            return None, "every load needs a name of up to 40 characters"
+        if not entity_ok(entity, ("sensor",)):
+            return None, f"{entity} is not a suitable power sensor for the load {name}"
+        if entity in seen:
+            return None, f"{entity} is listed twice"
+        seen.add(entity)
+        out.append({"name": name, "entity": entity})
+    return out, None
 
 
 def clean(base: dict, incoming: dict, entity_ok) -> tuple[dict | None, str | None]:
@@ -45,6 +65,11 @@ def clean(base: dict, incoming: dict, entity_ok) -> tuple[dict | None, str | Non
             out[key] = f"{minutes // 60:02d}:{minutes % 60:02d}:00"
         elif key in BOOLS:
             out[key] = bool(value)
+        elif key == CONF_LOADS:
+            loads, error = clean_loads(value, entity_ok)
+            if loads is None:
+                return None, error
+            out[key] = loads
         elif key in ENTS:
             if value in (None, ""):
                 out.pop(key, None)

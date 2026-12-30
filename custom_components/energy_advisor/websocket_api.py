@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import *
+from . import pricing
 from .options import SETTING_KEYS, clean
 
 BAD = ("unknown", "unavailable", "none", "")
@@ -52,7 +53,18 @@ def ws_status(hass, connection, msg):
                 entities[key] = eid
                 break
     options = {k: {**DEFAULTS, **o}.get(k) for k in SETTING_KEYS}
-    connection.send_result(msg["id"], {"data": coordinator.data or {}, "sources": rows, "entities": entities, "typed": options, "options": options})
+    options[CONF_LOADS] = list(o.get(CONF_LOADS) or [])
+    loads = []
+    for item in options[CONF_LOADS]:
+        st = hass.states.get(item.get("entity"))
+        watts, unit = None, (st.attributes.get("unit_of_measurement") if st else None)
+        if st is not None and str(st.state).lower() not in BAD:
+            try:
+                watts = pricing.to_watts(float(st.state), unit)
+            except (TypeError, ValueError):
+                watts = None
+        loads.append({"name": item.get("name"), "entity": item.get("entity"), "watts": None if watts is None else round(watts, 1), "unit": unit, "ok": watts is not None})
+    connection.send_result(msg["id"], {"data": coordinator.data or {}, "sources": rows, "entities": entities, "typed": options, "options": options, "loads": loads})
 
 
 def _entity_ok(hass, value, domains) -> bool:
