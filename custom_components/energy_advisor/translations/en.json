@@ -1,0 +1,145 @@
+{
+  "config": {
+    "step": {
+      "sources": {
+        "title": "Live price sensors",
+        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
+        "data": {
+          "import_rate_sensor": "Import rate sensor",
+          "offpeak_sensor": "Cheap-window (off-peak) sensor",
+          "export_rate_sensor": "Export rate sensor",
+          "gas_rate_sensor": "Gas rate sensor"
+        }
+      },
+      "tariff": {
+        "title": "Typed tariff (fallback)",
+        "description": "Prices in pence per kWh, used for anything without a live sensor on the previous page. The night rate is also the cost of charging the battery. The export rate is what a solar kWh is worth, because that is what it earns if not used. 'Cheap at or below' and 'Expensive at or above' set the price level other integrations see.",
+        "data": {
+          "rate_day": "Day rate",
+          "rate_night": "Night rate",
+          "night_start": "Night starts",
+          "night_end": "Night ends",
+          "rate_peak": "Peak rate (0 = none)",
+          "peak_start": "Peak starts",
+          "peak_end": "Peak ends",
+          "rate_export": "Export rate",
+          "gas_price": "Gas price",
+          "cheap_below": "Cheap at or below",
+          "expensive_above": "Expensive at or above"
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next cheap window.",
+        "data": {
+          "battery_enabled": "I have a battery",
+          "battery_soc": "Battery charge sensor (%)",
+          "battery_power_sensor": "Battery power sensor (positive = discharging)",
+          "battery_capacity_sensor": "Battery capacity sensor (kWh)",
+          "battery_kwh": "Battery capacity if no sensor (kWh)",
+          "battery_max_kw": "Maximum battery output (kW, 0 = assume 5 kW)",
+          "battery_roundtrip": "Round-trip efficiency (%)",
+          "battery_reserve": "Reserve (%)",
+          "typical_load_w": "Typical house load (W)",
+          "battery_power_inverted": "Battery power sensor is positive while charging"
+        }
+      },
+      "solar": {
+        "title": "Solar, house load and grid",
+        "description": "Optional, but needed to work out headroom. House consumption must NOT include power going into the battery. The grid sensor is only a cross-check. Any sensor in W or kW works.",
+        "data": {
+          "solar_power_sensor": "Solar generation",
+          "house_power_sensor": "House consumption",
+          "grid_power_sensor": "Grid power",
+          "import_limit_kw": "Supply limit (kW), the headroom shown in the cheap window"
+        }
+      },
+      "usage": {
+        "title": "Previous-day usage",
+        "description": "Optional. Yesterday's gas and electricity use in kWh, from your supplier's integration or a smart meter.",
+        "data": {
+          "gas_meter_sensor": "Gas used yesterday",
+          "electricity_meter_sensor": "Electricity used yesterday"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Energy Advisor is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energy Advisor",
+        "menu_options": {
+          "sources": "Live price sensors",
+          "tariff": "Typed tariff and gas",
+          "battery": "Battery",
+          "solar": "Solar, house load and grid",
+          "usage": "Previous-day usage"
+        }
+      },
+      "sources": {
+        "title": "Live price sensors",
+        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
+        "data": {
+          "import_rate_sensor": "Import rate sensor",
+          "offpeak_sensor": "Cheap-window (off-peak) sensor",
+          "export_rate_sensor": "Export rate sensor",
+          "gas_rate_sensor": "Gas rate sensor"
+        }
+      },
+      "tariff": {
+        "title": "Typed tariff (fallback)",
+        "description": "Prices in pence per kWh, used for anything without a live sensor on the previous page. The night rate is also the cost of charging the battery. The export rate is what a solar kWh is worth, because that is what it earns if not used. 'Cheap at or below' and 'Expensive at or above' set the price level other integrations see.",
+        "data": {
+          "rate_day": "Day rate",
+          "rate_night": "Night rate",
+          "night_start": "Night starts",
+          "night_end": "Night ends",
+          "rate_peak": "Peak rate (0 = none)",
+          "peak_start": "Peak starts",
+          "peak_end": "Peak ends",
+          "rate_export": "Export rate",
+          "gas_price": "Gas price",
+          "cheap_below": "Cheap at or below",
+          "expensive_above": "Expensive at or above"
+        }
+      },
+      "battery": {
+        "title": "Battery",
+        "description": "Optional. The battery is assumed charged at the night rate. Optional loads only count it as cheap supply above the reserve plus the charge needed to run the house on typical load until the next cheap window.",
+        "data": {
+          "battery_enabled": "I have a battery",
+          "battery_soc": "Battery charge sensor (%)",
+          "battery_power_sensor": "Battery power sensor (positive = discharging)",
+          "battery_capacity_sensor": "Battery capacity sensor (kWh)",
+          "battery_kwh": "Battery capacity if no sensor (kWh)",
+          "battery_max_kw": "Maximum battery output (kW, 0 = assume 5 kW)",
+          "battery_roundtrip": "Round-trip efficiency (%)",
+          "battery_reserve": "Reserve (%)",
+          "typical_load_w": "Typical house load (W)",
+          "battery_power_inverted": "Battery power sensor is positive while charging"
+        }
+      },
+      "solar": {
+        "title": "Solar, house load and grid",
+        "description": "Optional, but needed to work out headroom. House consumption must NOT include power going into the battery. The grid sensor is only a cross-check. Any sensor in W or kW works.",
+        "data": {
+          "solar_power_sensor": "Solar generation",
+          "house_power_sensor": "House consumption",
+          "grid_power_sensor": "Grid power",
+          "import_limit_kw": "Supply limit (kW), the headroom shown in the cheap window"
+        }
+      },
+      "usage": {
+        "title": "Previous-day usage",
+        "description": "Optional. Yesterday's gas and electricity use in kWh, from your supplier's integration or a smart meter.",
+        "data": {
+          "gas_meter_sensor": "Gas used yesterday",
+          "electricity_meter_sensor": "Electricity used yesterday"
+        }
+      }
+    }
+  }
+}

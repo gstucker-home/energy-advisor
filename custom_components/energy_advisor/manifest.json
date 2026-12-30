@@ -1,0 +1,18 @@
+{
+  "domain": "energy_advisor",
+  "name": "Energy Advisor",
+  "version": "0.0.1",
+  "config_flow": true,
+  "documentation": "https://github.com/gstucker-home/energy-advisor",
+  "codeowners": [
+    "@gstucker-home"
+  ],
+  "requirements": [],
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom"
+  ],
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/gstucker-home/energy-advisor/issues"
+}
