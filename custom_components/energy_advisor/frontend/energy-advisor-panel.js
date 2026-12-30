@@ -226,24 +226,24 @@ class EnergyAdvisorPanel extends HTMLElement {
   _tariff(d, s, t) {
     const src = (k) => (s.sources || []).find((r) => r.key === k && r.set), ok = (k) => { const r = src(k); return !!(r && r.ok); };
     const live = src("import_rate_sensor");
-    const tag = (liveOk, other) => `<span class="tag ${liveOk ? "live" : ""}">${liveOk ? "live" : other || (live ? "fallback" : "typed")}</span>`;
+    const tag = (liveOk) => (liveOk ? `<span class="tag live">live</span>` : "");
     const raw = d.raw || {}, lDay = num(raw.learned_day), lNight = num(raw.learned_night);
     const dayShown = live && lDay !== null ? lDay : t.rate_day, nightShown = live && lNight !== null ? lNight : t.rate_night;
     const bat = t.battery_enabled ? num(nightShown) / (num(t.battery_roundtrip ?? 90) / 100) : null;
     const peak = num(t.rate_peak) > 0;
     const head = live
-      ? `<div class="sub">Rates come from your supplier's sensor, so there is nothing to type. Day and night rates are learned from it as the cheap window comes and goes; typed ones are only a fallback until then. <a href="#" data-act="tab" data-tab="settings" class="lnk">Change sensors in Settings</a>.</div>`
+      ? `<div class="sub">Rates come from your supplier's sensor, so there is nothing to type. The day and night rates fill in as each period is seen. <a href="#" data-act="tab" data-tab="settings" class="lnk">Change sensors in Settings</a>.</div>`
       : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
     return `<div class="card"><div class="hdr"><h2>Tariff</h2>${live ? "" : `<button class="bt on" data-act="rates">Edit rates</button>`}</div>${head}
       ${this._strip(t)}
       <div class="cols"><div class="row"><span>Right now<div class="sub">${esc(BAND[d.band] || d.band || "")}</div></span><b>${esc(pence(d.grid_price))} ${tag(!!(live && live.ok))}</b></div>
-      <div class="row"><span>Day rate<div class="sub">${live ? (lDay !== null ? "Seen from your supplier's sensor outside the cheap window" : "Not seen yet, using the typed fallback") : "Every hour outside the windows below"}</div></span><b>${esc(pence(dayShown))} ${tag(false, live && lDay !== null ? "learned" : null)}</b></div>
-      <div class="row"><span>Night rate<div class="sub">${esc(hhmm(t.night_start))} to ${esc(hhmm(t.night_end))}${live ? (lNight !== null ? ", seen from your supplier's sensor" : ", not seen yet, using the typed fallback") : ""}</div></span><b>${esc(pence(nightShown))} ${tag(false, live && lNight !== null ? "learned" : null)}</b></div>
-      <div class="row"><span>Peak rate<div class="sub">${peak ? esc(hhmm(t.peak_start)) + " to " + esc(hhmm(t.peak_end)) : "This tariff has no peak rate"}</div></span><b>${peak ? esc(pence(t.rate_peak)) + " " + tag(false) : "none"}</b></div>
+      <div class="row"><span>Day rate<div class="sub">${live ? "From your supplier, outside the cheap window" : "Every hour outside the windows below"}</div></span><b>${live ? (lDay !== null ? esc(pence(lDay)) + " " + tag(true) : "not seen yet") : esc(pence(t.rate_day))}</b></div>
+      <div class="row"><span>Night rate<div class="sub">${live ? "From your supplier, in the cheap window" : esc(hhmm(t.night_start)) + " to " + esc(hhmm(t.night_end))}</div></span><b>${live ? (lNight !== null ? esc(pence(lNight)) + " " + tag(true) : "not seen yet") : esc(pence(t.rate_night))}</b></div>
+      ${live ? "" : `<div class="row"><span>Peak rate<div class="sub">${peak ? esc(hhmm(t.peak_start)) + " to " + esc(hhmm(t.peak_end)) : "This tariff has no peak rate"}</div></span><b>${peak ? esc(pence(t.rate_peak)) : "none"}</b></div>`}
       <div class="row"><span>Export rate<div class="sub">What a unit of solar is worth</div></span><b>${esc(pence(d.export_price))} ${tag(ok("export_rate_sensor"))}</b></div>
       <div class="row"><span>Gas</span><b>${esc(pence(d.gas_price))} ${tag(ok("gas_rate_sensor"))}</b></div>
       <div class="row"><span>Battery, per unit<div class="sub">Charged at the night rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div></div>
-      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${live ? " With a supplier flag chosen, the supplier decides when the cheap window is on; the hours above are only used if it is missing." : ""}</div></div>`;
+      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${live ? " With a supplier flag chosen, the supplier decides when the cheap window is on." : ""}</div></div>`;
   }
 
   _sources(rows) {
