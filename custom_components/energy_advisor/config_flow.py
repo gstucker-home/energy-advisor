@@ -5,7 +5,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import entity_registry as er, selector as sel
 
-from .detect import detect
+from .detect import candidates, detect
 
 from .const import *
 
@@ -91,6 +91,41 @@ def _usage_schema(o):
     })
 
 
+async def _gather(hass):
+    """Collect entity facts and the Energy dashboard's choices, then run the pure detection."""
+    reg = er.async_get(hass)
+    items = []
+    for e in reg.entities.values():
+        if e.disabled_by:
+            continue
+        st = hass.states.get(e.entity_id)
+        a = st.attributes if st else {}
+        items.append({"entity_id": e.entity_id, "platform": e.platform, "device_class": a.get("device_class") or e.device_class or e.original_device_class,
+                      "unit": a.get("unit_of_measurement")})
+    energy = {"entities": []}
+    try:
+        from homeassistant.components.energy.data import async_get_manager
+        data = (await async_get_manager(hass)).data or {}
+        for src in data.get("energy_sources", []):
+            if src.get("type") == "grid":
+                for f in src.get("flow_from", []):
+                    energy["entities"].append(f.get("stat_energy_from"))
+                    energy.setdefault("import_price", f.get("entity_energy_price"))
+                for f in src.get("flow_to", []):
+                    energy["entities"].append(f.get("stat_energy_to"))
+                    energy.setdefault("export_price", f.get("entity_energy_price"))
+            elif src.get("type") in ("solar", "battery"):
+                energy["entities"] += [src.get("stat_energy_from"), src.get("stat_energy_to")]
+            elif src.get("type") == "gas":
+                energy.setdefault("gas_price", src.get("entity_energy_price"))
+        energy["entities"] = [x for x in energy["entities"] if x]
+    except Exception:  # Energy dashboard not set up: fine
+        pass
+    known, found = detect((i["platform"], i["entity_id"]) for i in items)
+    generic, lists = candidates(items, energy)
+    return {**generic, **known}, found, lists
+
+
 STEPS = {"sources": (SOURCE_KEYS, _sources_schema), "tariff": (TARIFF_KEYS, _tariff_schema), "battery": (BATTERY_KEYS, _battery_schema),
          "solar": (SOLAR_KEYS, _solar_schema), "usage": (USAGE_KEYS, _usage_schema)}
 ORDER = ["sources", "tariff", "battery", "solar", "usage"]
@@ -103,12 +138,29 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         self._opts = dict(DEFAULTS)
-        reg = er.async_get(self.hass)
-        self._found_opts, found = detect((e.platform, e.entity_id) for e in reg.entities.values() if not e.disabled_by)
+        self._found_opts, found, self._lists = await _gather(self.hass)
         if not self._found_opts:
             return await self.async_step_sources()
-        summary = ", ".join(found) or "your sensors"
-        return self.async_show_menu(step_id="start", menu_options=["use_found", "sources"], description_placeholders={"found": summary})
+        summary = ", ".join(found) if found else "matching sensors"
+        menu = ["use_found", "review", "sources"] if found else ["review", "sources"]
+        return self.async_show_menu(step_id="start", menu_options=menu, description_placeholders={"found": summary})
+
+    async def async_step_review(self, user_input=None):
+        """One page with a short list for each field, the best guess already chosen."""
+        keys = list(self._lists)
+        if user_input is not None:
+            opts = _merge({**self._opts, **self._found_opts}, user_input, keys)
+            opts[CONF_BATTERY] = bool(opts.get(CONF_BATTERY_SOC))
+            return self.async_create_entry(title="Energy Advisor", data={}, options=opts)
+        fields = {}
+        for k in keys:
+            ids = self._lists[k]
+            if not ids:
+                continue
+            cur = self._found_opts.get(k)
+            key = vol.Optional(k, description={"suggested_value": cur}) if cur else vol.Optional(k)
+            fields[key] = sel.EntitySelector(sel.EntitySelectorConfig(include_entities=ids))
+        return self.async_show_form(step_id="review", data_schema=vol.Schema(fields))
 
     async def async_step_use_found(self, user_input=None):
         opts = {**self._opts, **self._found_opts}

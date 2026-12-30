@@ -65,10 +65,27 @@
       },
       "start": {
         "title": "Found your integrations",
-        "description": "Found {found}. Use them to fill in the prices, solar, house and battery sensors? You can change any of it later on the Energy Advisor page, under Settings.",
+        "description": "Found {found}. Use them to fill in the prices, solar, house and battery sensors? Anything can be changed later on the Energy Advisor page, under Settings.",
         "menu_options": {
           "use_found": "Use what was found",
+          "review": "Check what was found, one by one",
           "sources": "Choose the sensors myself"
+        }
+      },
+      "review": {
+        "title": "Check what was found",
+        "description": "Each list holds only the sensors that fit, taken from your Energy dashboard and the integrations behind it. The best match is already chosen where there was one clear match. Clear a field to leave it out.",
+        "data": {
+          "import_rate_sensor": "Import rate sensor",
+          "export_rate_sensor": "Export rate sensor",
+          "gas_rate_sensor": "Gas rate sensor",
+          "offpeak_sensor": "Low-rate (off-peak) sensor",
+          "solar_power_sensor": "Solar power",
+          "house_power_sensor": "House power",
+          "grid_power_sensor": "Grid power",
+          "battery_power_sensor": "Battery power",
+          "battery_soc": "Battery charge",
+          "battery_capacity_sensor": "Battery capacity"
         }
       }
     },

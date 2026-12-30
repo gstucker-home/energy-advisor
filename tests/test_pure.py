@@ -142,4 +142,20 @@ assert o["rates_sensor"].endswith("1_2_current_day_rates")
 assert o["solar_power_sensor"] == A + "generation" and o["battery_enabled"] is True
 assert detect([("hue", "light.x")]) == ({}, {})
 assert "import_rate_sensor" not in detect(ents + [("octopus_energy", "sensor.octopus_energy_electricity_5_6_current_rate")])[0]
+
+# --- generic detection (any supplier / inverter) ---
+cand = load("detect").candidates
+def it(e, p, dc=None, u=None): return {"entity_id": e, "platform": p, "device_class": dc, "unit": u}
+items = [it("sensor.nord_price", "nordpool", "monetary", "EUR/kWh"), it("sensor.other_price", "nordpool", "monetary", "EUR/kWh"),
+         it("binary_sensor.nord_flag", "nordpool"),
+         it("sensor.sol_total", "solis", "energy", "kWh"), it("sensor.sol_pv_w", "solis", "power", "W"),
+         it("sensor.sol_soc", "solis", "battery", "%"), it("sensor.sol_cap", "solis", "energy_storage", "kWh"),
+         it("sensor.kettle_w", "tuya", "power", "W"), it("sensor.cpu", "systemmonitor", None, "%")]
+o, l = cand(items, {"import_price": "sensor.nord_price", "entities": ["sensor.sol_total"]})
+assert o["import_rate_sensor"] == "sensor.nord_price"
+assert o["solar_power_sensor"] == "sensor.sol_pv_w" and o["battery_soc"] == "sensor.sol_soc" and o["battery_enabled"] is True
+assert "sensor.kettle_w" not in l["solar_power_sensor"] and "sensor.cpu" not in l["battery_soc"]
+assert o["offpeak_sensor"] == "binary_sensor.nord_flag"
+assert "export_rate_sensor" not in o and len(l["export_rate_sensor"]) == 2
+assert "solar_power_sensor" not in cand(items + [it("sensor.sol_pv2", "solis", "power", "W")], {"entities": ["sensor.sol_total"]})[0]
 print("all pure tests passed")

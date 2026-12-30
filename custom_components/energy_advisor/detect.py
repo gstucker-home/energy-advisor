@@ -46,3 +46,52 @@ def detect(entities):
     elif any(p == "alphaess" for p, _ in entities):
         options[CONF_BATTERY] = False
     return options, found
+
+
+# ---- generic detection, for any supplier or inverter ------------------------------------------------
+
+def _per_kwh(unit):
+    u = (unit or "").lower().replace(" ", "")
+    return u.endswith("/kwh") or u.endswith("/mwh") or u.endswith("/wh")
+
+
+def candidates(items, energy):
+    """items: list of dicts {entity_id, platform, device_class, unit} for every usable entity.
+    energy: what the Home Assistant Energy dashboard knows: {"import_price", "export_price", "gas_price"
+    (entity ids or None), "entities": [entity ids of its grid, solar and battery sources]}.
+    Returns (options, lists): options = a value for each field that has exactly one candidate (or that
+    the Energy dashboard names), lists = the short candidate list for every field."""
+    energy = energy or {}
+    by_id = {i["entity_id"]: i for i in items}
+    platforms = {by_id[e]["platform"] for e in energy.get("entities", []) if e in by_id and by_id[e]["platform"]}
+
+    def pick(pred, within=None):
+        pool = [i for i in items if (within is None or i["platform"] in within) and pred(i)]
+        return sorted(i["entity_id"] for i in pool)
+
+    prices = pick(lambda i: i["entity_id"].startswith("sensor.") and _per_kwh(i["unit"]))
+    lists = {
+        CONF_IMPORT_RATE_SENSOR: prices, CONF_EXPORT_RATE_SENSOR: prices, CONF_GAS_RATE_SENSOR: prices,
+    }
+    in_scope = platforms or None
+    power = pick(lambda i: i["entity_id"].startswith("sensor.") and i["device_class"] == "power", in_scope)
+    for k in (CONF_SOLAR_POWER, CONF_HOUSE_POWER, CONF_GRID_POWER, CONF_BATTERY_PSENSOR):
+        lists[k] = power
+    lists[CONF_BATTERY_SOC] = pick(lambda i: i["entity_id"].startswith("sensor.") and i["device_class"] == "battery" and i["unit"] == "%", in_scope)
+    lists[CONF_BATTERY_CAP_SENSOR] = pick(lambda i: i["entity_id"].startswith("sensor.") and i["device_class"] == "energy_storage", in_scope)
+
+    options = {}
+    named = {CONF_IMPORT_RATE_SENSOR: energy.get("import_price"), CONF_EXPORT_RATE_SENSOR: energy.get("export_price"), CONF_GAS_RATE_SENSOR: energy.get("gas_price")}
+    for k, v in named.items():
+        if v and v in by_id:
+            options[k] = v
+    # the off-peak flag comes from the same integration as the import price
+    imp = by_id.get(options.get(CONF_IMPORT_RATE_SENSOR, ""))
+    flags = pick(lambda i: i["entity_id"].startswith("binary_sensor."), {imp["platform"]} if imp and imp["platform"] else set())
+    lists[CONF_OFFPEAK_SENSOR] = flags
+    for k, v in lists.items():
+        if k not in options and len(v) == 1:
+            options[k] = v[0]
+    if CONF_BATTERY_SOC in options:
+        options[CONF_BATTERY] = True
+    return options, lists
