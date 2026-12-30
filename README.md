@@ -13,3 +13,14 @@ Done: a sidebar page (Energy Advisor) showing the live price, cheap-power headro
 config and options flow, and the pricing and headroom maths (`pricing.py`, including unit conversion).
 Not done: the entities themselves, the recompute coordinator that reads the chosen sensors, and importing
 settings from Climate Control.
+
+## Where the figures come from
+
+Energy Advisor only reads sensors you choose in its Settings tab. Nothing is tied to one supplier or inverter, and each sensor's own unit is used.
+
+- **Import, export and gas rate sensors**: the price right now. Pounds, pence, cents, per kWh or per MWh are all understood.
+- **Cheap-window flag**: a binary sensor that is on while the cheap rate applies.
+- **Rates schedule**: the entity that lists every rate slot of the day with its start, end and price (for Octopus Energy, the "current day rates" event; tomorrow's "next day rates" is read automatically). With it, the Tariff card shows the real rates and hours, the time until the next cheap slot is exact, and the battery's charging cost is the lowest rate in the schedule.
+- **Solar, house consumption, grid and battery sensors**: for headroom and the protected battery charge.
+
+With no supplier sensors chosen, the rates and hours typed in Settings (or the Edit rates button on the Tariff card) are used instead.

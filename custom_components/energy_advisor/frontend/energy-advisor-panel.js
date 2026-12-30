@@ -37,6 +37,7 @@ const SECTIONS = [
     { k: "offpeak_sensor", t: "ent", dom: ["binary_sensor"], l: "Cheap-window (off-peak) flag", tip: "On while the cheap rate applies. If not chosen, the night hours below are used." },
     { k: "export_rate_sensor", t: "ent", dom: ["sensor"], l: "Export rate" },
     { k: "gas_rate_sensor", t: "ent", dom: ["sensor"], l: "Gas rate" },
+    { k: "rates_sensor", t: "ent", dom: ["event", "sensor"], l: "Rates schedule", tip: "The entity listing today's rate slots with their start, end and price. For Octopus Energy it is the 'current day rates' event. It gives the real rates and the real cheap hours." },
   ] },
   { id: "tariff", title: "Typed tariff", hideIfSupplier: true, note: "Only used while no supplier import-rate sensor is chosen above. The night rate is also the cost of charging the battery.", fields: RATE_FIELDS },
   { id: "levels", title: "Price levels", note: "Where Cheap and Expensive begin, whatever the source of the price.", fields: [
@@ -51,7 +52,7 @@ const SECTIONS = [
     { k: "battery_capacity_sensor", t: "ent", dom: ["sensor"], l: "Capacity sensor (kWh)" },
     { k: "battery_kwh", t: "num", lo: 0, hi: 100, st: 0.1, u: "kWh", l: "Capacity if there is no sensor" },
     { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output (0 = assume 5 kW)" },
-    { k: "rate_night", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Night rate (cost of charging)", tip: "What a unit put into the battery costs. Used only until Energy Advisor has seen your supplier's night rate, then the learned rate takes over.", showIfSupplier: true },
+    { k: "rate_night", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Night rate (cost of charging)", tip: "What a unit put into the battery costs. Shown only while a supplier sensor is chosen without a rates schedule; with a schedule, its cheapest rate is used.", showIfSupplier: true },
     { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency" },
     { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Never counted as available." },
     { k: "typical_load_w", t: "num", lo: 50, hi: 10000, st: 10, u: "W", l: "Typical house load", tip: "Average draw, used to keep enough charge for the hours before cheap power returns." },
@@ -75,7 +76,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     this._status = null; this._lastStatus = 0; this._busy = false; this._error = null;
     this._tab = "info"; this._modal = false; this._msg = null; this._rendered = false;
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
-    this.shadowRoot.addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.k === "import_rate_sensor") this._applySupplier(); });
+    this.shadowRoot.addEventListener("change", (e) => { if (e.target.dataset && (e.target.dataset.k === "import_rate_sensor" || e.target.dataset.k === "rates_sensor")) this._applySupplier(); });
   }
   set hass(h) { this._hass = h; this._tick(); }
   set narrow(_v) {}
@@ -149,18 +150,21 @@ class EnergyAdvisorPanel extends HTMLElement {
 
   _section(sec, o) {
     const m = this._msg && this._msg.sec === sec.id ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
-    const sug = sec.id === "sources" && !o.import_rate_sensor ? this._suggest() : "";
+    const sug = sec.id === "sources" ? this._suggest(o) : "";
     return `<div class="card" data-sec="${sec.id}"${sec.hideIfSupplier ? " data-hide-if-supplier" : ""}><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${sug}${this._fields(sec.fields, o)}
       <div class="actions"><button class="bt on" data-act="save" data-sec="${sec.id}">Save</button>${m}</div></div>`;
   }
 
   /* Price sensors already in Home Assistant (a supplier integration added later), offered as one-click choices. */
-  _suggest() {
-    const unit = /\/(k|M)Wh$/i, st = this._hass.states;
-    const c = Object.keys(st).filter((id) => id.startsWith("sensor.") && unit.test(st[id].attributes.unit_of_measurement || "") && num(st[id].state) !== null && !/gas|export|energy_advisor|climate_control/.test(id))
-      .map((id) => [id, st[id].attributes.friendly_name || id]).slice(0, 5);
-    if (!c.length) return `<div class="sub" style="margin:6px 0"><b>No supplier price sensors found.</b> If you add a supplier integration to Home Assistant later, come back here and choose its import-rate sensor.</div>`;
-    return `<div class="sugg"><b>Found in Home Assistant</b><div class="sub">These look like electricity price sensors. Pick one as the import rate, then Save.</div>${c.map((x) => `<div class="frow"><label>${esc(x[1])}<div class="sub">${esc(x[0])}</div></label><button class="bt" data-act="use" data-k="import_rate_sensor" data-v="${esc(x[0])}">Use</button></div>`).join("")}</div>`;
+  _suggest(o) {
+    const unit = /\/(k|M)Wh$/i, st = this._hass.states, skip = /gas|export|energy_advisor|climate_control/;
+    const imports = o.import_rate_sensor ? [] : Object.keys(st).filter((id) => id.startsWith("sensor.") && unit.test(st[id].attributes.unit_of_measurement || "") && num(st[id].state) !== null && !skip.test(id)).slice(0, 5)
+      .map((id) => [id, st[id].attributes.friendly_name || id, "import_rate_sensor", "Import rate"]);
+    const sched = o.rates_sensor ? [] : Object.keys(st).filter((id) => /^(event|sensor)\./.test(id) && /current_day_rates$/.test(id) && Array.isArray(st[id].attributes.rates) && !skip.test(id)).slice(0, 3)
+      .map((id) => [id, st[id].attributes.friendly_name || id, "rates_sensor", "Rates schedule"]);
+    const c = imports.concat(sched);
+    if (!c.length) return o.import_rate_sensor && o.rates_sensor ? "" : `<div class="sub" style="margin:6px 0"><b>No supplier price sensors found.</b> If you add a supplier integration to Home Assistant later, come back here and choose its sensors.</div>`;
+    return `<div class="sugg"><b>Found in Home Assistant</b><div class="sub">These look like your supplier's price sensors. Pick them, then Save.</div>${c.map((x) => `<div class="frow"><label>${esc(x[1])}<div class="sub">${esc(x[3])}: ${esc(x[0])}</div></label><button class="bt" data-act="use" data-k="${x[2]}" data-v="${esc(x[0])}">Use</button></div>`).join("")}</div>`;
   }
 
   /* ---------- Info tab ---------- */
@@ -225,25 +229,47 @@ class EnergyAdvisorPanel extends HTMLElement {
 
   _tariff(d, s, t) {
     const src = (k) => (s.sources || []).find((r) => r.key === k && r.set), ok = (k) => { const r = src(k); return !!(r && r.ok); };
-    const live = src("import_rate_sensor");
+    const live = src("import_rate_sensor"), raw = d.raw || {}, periods = raw.periods || [], sched = !!src("rates_sensor") && periods.length > 0;
     const tag = (liveOk) => (liveOk ? `<span class="tag live">live</span>` : "");
-    const raw = d.raw || {}, lDay = num(raw.learned_day), lNight = num(raw.learned_night);
-    const dayShown = live && lDay !== null ? lDay : t.rate_day, nightShown = live && lNight !== null ? lNight : t.rate_night;
-    const bat = t.battery_enabled ? num(nightShown) / (num(t.battery_roundtrip ?? 90) / 100) : null;
-    const peak = num(t.rate_peak) > 0;
-    const head = live
-      ? `<div class="sub">Rates come from your supplier's sensor, so there is nothing to type. The day and night rates fill in as each period is seen. <a href="#" data-act="tab" data-tab="settings" class="lnk">Change sensors in Settings</a>.</div>`
-      : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
+    const nightP = sched ? num(raw.rate_min) : num(t.rate_night);
+    const bat = t.battery_enabled ? nightP / (num(t.battery_roundtrip ?? 90) / 100) : null;
+    const peak = num(t.rate_peak) > 0, lowTh = num(t.cheap_below), highTh = num(t.expensive_above);
+    const head = sched
+      ? `<div class="sub">Every rate and its hours come from your supplier's rates schedule, so there is nothing to type.</div>`
+      : live
+        ? `<div class="sub">The current, export and gas rates come from your supplier's sensors. <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its rates schedule in Settings</a> to see today's rates and their hours.</div>`
+        : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
+    let strip = "", rateRows = "";
+    if (sched) {
+      const col = (p) => (p <= lowTh ? BAND_COLOUR.night : p >= highTh ? BAND_COLOUR.peak : BAND_COLOUR.day);
+      const hm = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+      strip = `<div class="strip">${periods.map((x) => `<i style="width:${((x[1] - x[0]) / 1440) * 100}%;background:${col(x[2])}" title="${esc(pence(x[2]))}"></i>`).join("")}<b style="left:${(this._nowMinutes() / 1440) * 100}%" title="Now"></b></div>
+        <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Normal</span><span><u style="background:${BAND_COLOUR.peak}"></u> Expensive</span><span>| Now</span></div>`;
+      const groups = {};
+      const spans = {};
+      periods.forEach((x) => { const k = x[2].toFixed(2); (spans[k] = spans[k] || []).push([x[0], x[1]]); });
+      for (const k of Object.keys(spans)) {   // a period running past midnight is one span: 07:30 to 00:30
+        const sp = spans[k];
+        if (sp.length > 1 && sp[0][0] === 0 && sp[sp.length - 1][1] === 1440) { const first = sp.shift(); sp[sp.length - 1][1] = 1440 + first[1]; }
+        groups[k] = sp.map((x) => hm(x[0]) + " to " + hm(x[1]));
+      }
+      const keys = Object.keys(groups).sort((a, b) => a - b);
+      rateRows = keys.map((k, i) => `<div class="row"><span>${keys.length === 1 ? "Flat rate" : i === 0 ? "Lowest rate" : i === keys.length - 1 ? "Highest rate" : "Rate"}<div class="sub">${esc(groups[k].join(", "))}</div></span><b>${esc(pence(k))} ${tag(true)}</b></div>`).join("");
+    } else if (!live) {
+      strip = this._strip(t);
+      rateRows = `<div class="row"><span>Day rate<div class="sub">Every hour outside the windows below</div></span><b>${esc(pence(t.rate_day))}</b></div>
+        <div class="row"><span>Night rate<div class="sub">${esc(hhmm(t.night_start))} to ${esc(hhmm(t.night_end))}</div></span><b>${esc(pence(t.rate_night))}</b></div>
+        <div class="row"><span>Peak rate<div class="sub">${peak ? esc(hhmm(t.peak_start)) + " to " + esc(hhmm(t.peak_end)) : "This tariff has no peak rate"}</div></span><b>${peak ? esc(pence(t.rate_peak)) : "none"}</b></div>`;
+    }
     return `<div class="card"><div class="hdr"><h2>Tariff</h2>${live ? "" : `<button class="bt on" data-act="rates">Edit rates</button>`}</div>${head}
-      ${this._strip(t)}
+      ${strip}
       <div class="cols"><div class="row"><span>Right now<div class="sub">${esc(BAND[d.band] || d.band || "")}</div></span><b>${esc(pence(d.grid_price))} ${tag(!!(live && live.ok))}</b></div>
-      <div class="row"><span>Day rate<div class="sub">${live ? "From your supplier, outside the cheap window" : "Every hour outside the windows below"}</div></span><b>${live ? (lDay !== null ? esc(pence(lDay)) + " " + tag(true) : "not seen yet") : esc(pence(t.rate_day))}</b></div>
-      <div class="row"><span>Night rate<div class="sub">${live ? "From your supplier, in the cheap window" : esc(hhmm(t.night_start)) + " to " + esc(hhmm(t.night_end))}</div></span><b>${live ? (lNight !== null ? esc(pence(lNight)) + " " + tag(true) : "not seen yet") : esc(pence(t.rate_night))}</b></div>
-      ${live ? "" : `<div class="row"><span>Peak rate<div class="sub">${peak ? esc(hhmm(t.peak_start)) + " to " + esc(hhmm(t.peak_end)) : "This tariff has no peak rate"}</div></span><b>${peak ? esc(pence(t.rate_peak)) : "none"}</b></div>`}
+      ${rateRows}
       <div class="row"><span>Export rate<div class="sub">What a unit of solar is worth</div></span><b>${esc(pence(d.export_price))} ${tag(ok("export_rate_sensor"))}</b></div>
       <div class="row"><span>Gas</span><b>${esc(pence(d.gas_price))} ${tag(ok("gas_rate_sensor"))}</b></div>
-      <div class="row"><span>Battery, per unit<div class="sub">Charged at the night rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div></div>
-      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${live ? " With a supplier flag chosen, the supplier decides when the cheap window is on." : ""}</div></div>`;
+      <div class="row"><span>Battery, per unit<div class="sub">Charged at the ${sched ? "lowest" : "night"} rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div></div>
+      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${src("offpeak_sensor") ? " The supplier's cheap-window flag decides when the cheap window is on." : ""}</div></div>`;
   }
 
   _sources(rows) {
@@ -329,11 +355,11 @@ class EnergyAdvisorPanel extends HTMLElement {
 
   /* With a supplier import-rate sensor chosen the typed tariff is not used, so it is hidden (and the battery's night rate shown instead). */
   _applySupplier() {
-    const sel = this.shadowRoot.querySelector('[data-k="import_rate_sensor"]');
-    if (!sel) return;
-    const supplier = !!sel.value;
+    const val = (k) => { const e = this.shadowRoot.querySelector(`[data-k="${k}"]`); return e ? e.value : null; };
+    if (val("import_rate_sensor") === null) return;
+    const supplier = !!val("import_rate_sensor"), sched = !!val("rates_sensor");
     this.shadowRoot.querySelectorAll("[data-hide-if-supplier]").forEach((e) => { e.style.display = supplier ? "none" : ""; });
-    this.shadowRoot.querySelectorAll("[data-show-if-supplier]").forEach((e) => { e.style.display = supplier ? "" : "none"; });
+    this.shadowRoot.querySelectorAll("[data-show-if-supplier]").forEach((e) => { e.style.display = supplier && !sched ? "" : "none"; });
   }
 }
 customElements.define("energy-advisor-panel", EnergyAdvisorPanel);

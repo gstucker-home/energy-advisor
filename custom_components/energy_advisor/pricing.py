@@ -26,6 +26,7 @@ class Readings:
     solar_w: float | None = None
     house_w: float | None = None          # excludes battery charging
     grid_w: float | None = None
+    schedule: list | None = None          # [(start, end, pence)] aware datetimes, sorted: every known rate slot
 
 
 def to_pence(value: float, unit: str | None) -> float | None:
@@ -71,10 +72,41 @@ def hours_until_cheap(now: datetime, o: dict, r: Readings | None = None) -> floa
     if r is not None and r.off_peak is not None:
         if r.off_peak:
             return 0.0
-    elif in_window(now, o[CONF_NIGHT_START], o[CONF_NIGHT_END]):
+    elif not (r is not None and r.schedule) and in_window(now, o[CONF_NIGHT_START], o[CONF_NIGHT_END]):
         return 0.0
+    if r is not None and r.schedule:  # the supplier's own list of rates: the next slot at or below the cheap price
+        cheap = float(o[CONF_CHEAP_BELOW])
+        for start, end, p in r.schedule:
+            if p <= cheap and end > now:
+                return max(0.0, (start - now).total_seconds() / 3600.0)
     n, start = now.hour * 60 + now.minute, parse_minutes(o[CONF_NIGHT_START])
     return ((start - n) % 1440) / 60.0
+
+
+def schedule_factor(slot_values: list[float], now_value: float | None, import_rate_p: float | None) -> float:
+    """Pence per unit of a schedule's values. The schedule has no unit of its own, so use the import-rate sensor (which has one):
+    pick 100 (values in pounds) or 1 (already pence) so the slot for right now matches it. Without a sensor, values under 5 are pounds."""
+    if now_value and import_rate_p:
+        return min((1.0, 100.0), key=lambda f: abs(now_value * f - import_rate_p))
+    return 100.0 if slot_values and max(slot_values) < 5 else 1.0
+
+
+def merge_periods(slots: list) -> list:
+    """Neighbouring slots with the same price joined into one period: [(start, end, pence)]."""
+    out: list = []
+    for start, end, p in sorted(slots, key=lambda s: s[0]):
+        if out and abs(out[-1][2] - p) < 1e-6 and out[-1][1] >= start:
+            out[-1] = (out[-1][0], max(out[-1][1], end), out[-1][2])
+        else:
+            out.append((start, end, p))
+    return out
+
+
+def schedule_now(slots: list, now: datetime) -> float | None:
+    for start, end, p in slots:
+        if start <= now < end:
+            return p
+    return None
 
 
 def tariff(now: datetime, o: dict, r: Readings | None = None) -> tuple[float, str]:

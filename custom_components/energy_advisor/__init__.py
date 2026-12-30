@@ -25,7 +25,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = AdvisorCoordinator(hass, entry)
-    await coordinator.async_load_learned()
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_listen()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -33,7 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if PANEL_URL not in hass.data.get("frontend_panels", {}):
         await panel_custom.async_register_panel(
             hass, webcomponent_name="energy-advisor-panel", frontend_url_path=PANEL_URL,
-            module_url=f"{STATIC}/energy-advisor-panel.js?v=7", sidebar_title="Energy Advisor",
+            module_url=f"{STATIC}/energy-advisor-panel.js?v=8", sidebar_title="Energy Advisor",
             sidebar_icon="mdi:flash", require_admin=False,
         )
     entry.async_on_unload(entry.add_update_listener(_reload))

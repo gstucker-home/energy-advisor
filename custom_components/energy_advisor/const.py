@@ -19,6 +19,7 @@ CONF_IMPORT_RATE_SENSOR = "import_rate_sensor"    # current import rate, any per
 CONF_OFFPEAK_SENSOR = "offpeak_sensor"            # binary sensor: on during the cheap window
 CONF_EXPORT_RATE_SENSOR = "export_rate_sensor"
 CONF_GAS_RATE_SENSOR = "gas_rate_sensor"
+CONF_RATES_SENSOR = "rates_sensor"                  # event entity listing every rate slot of today (start, end, price)
 
 # --- battery ------------------------------------------------------------------------------------
 CONF_BATTERY = "battery_enabled"

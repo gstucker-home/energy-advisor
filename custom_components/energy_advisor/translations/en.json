@@ -3,12 +3,13 @@
     "step": {
       "sources": {
         "title": "Live price sensors",
-        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
+        "description": "Optional. Choose sensors from any supplier integration for the current import rate, the cheap-window (off-peak) flag, the export rate and the gas rate. The rates schedule is the entity that lists every rate slot of the day with its start and end time (for Octopus Energy, the current day rates event); it gives the real rates and hours. Units (pounds, pence, cents, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff on the next page.",
         "data": {
           "import_rate_sensor": "Import rate sensor",
           "offpeak_sensor": "Cheap-window (off-peak) sensor",
           "export_rate_sensor": "Export rate sensor",
-          "gas_rate_sensor": "Gas rate sensor"
+          "gas_rate_sensor": "Gas rate sensor",
+          "rates_sensor": "Rates schedule (today's rates)"
         }
       },
       "tariff": {
@@ -86,7 +87,8 @@
           "import_rate_sensor": "Import rate sensor",
           "offpeak_sensor": "Cheap-window (off-peak) sensor",
           "export_rate_sensor": "Export rate sensor",
-          "gas_rate_sensor": "Gas rate sensor"
+          "gas_rate_sensor": "Gas rate sensor",
+          "rates_sensor": "Rates schedule (today's rates)"
         }
       },
       "tariff": {

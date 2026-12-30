@@ -58,4 +58,26 @@ for bad in ({CONF_RATE_DAY: -1}, {CONF_RATE_DAY: "abc"}, {CONF_BATTERY_RESERVE: 
     assert options.clean({}, bad, ok)[0] is None, bad
 assert options.clean({CONF_RATE_DAY: 30}, {CONF_RATE_DAY: -1}, ok)[0] is None                      # a refused save leaves the original alone
 
+# rates schedule: the supplier's own list of slots (shape of Octopus's current day rates), already in pence
+D = lambda h, m=0, day=30: dt.datetime(2026, 12, day, h, m, tzinfo=dt.timezone.utc)
+slots = []
+for k in range(96):                                     # two days of half-hour slots
+    s = D(0) + dt.timedelta(minutes=30 * k)
+    p = 12.6841 if (1 <= (k % 48) < 15) else 30.49      # 00:30 to 07:30 cheap
+    slots.append((s, s + dt.timedelta(minutes=30), p))
+per = pricing.merge_periods(slots)
+assert len(per) == 5 and [round(p, 4) for _, _, p in per] == [30.49, 12.6841, 30.49, 12.6841, 30.49]   # 00:00-00:30 high, night, day (to 00:30 next day), night, day
+assert per[1][0] == D(0, 30) and per[1][1] == D(7, 30) and per[2][0] == D(7, 30)
+assert pricing.schedule_now(slots, D(14)) == 30.49 and pricing.schedule_now(slots, D(3)) == 12.6841 and pricing.schedule_now(slots, D(8, 0, 5)) is None
+# unit of the schedule comes from the import sensor, else from size
+assert pricing.schedule_factor([0.3049, 0.126841], 0.3049, 30.49) == 100.0 and pricing.schedule_factor([30.49, 12.68], 30.49, 30.49) == 1.0
+assert pricing.schedule_factor([0.3049, 0.126841], None, None) == 100.0 and pricing.schedule_factor([30.49, 12.68], None, None) == 1.0
+# next cheap slot comes from the schedule, not from typed hours
+oo = {**o, CONF_CHEAP_BELOW: 15, CONF_NIGHT_START: "22:00:00", CONF_NIGHT_END: "23:00:00"}      # typed hours deliberately wrong
+assert abs(pricing.hours_until_cheap(D(14), oo, R(schedule=slots)) - 10.5) < 1e-9               # 14:00 to 00:30 tomorrow
+assert pricing.hours_until_cheap(D(3), oo, R(schedule=slots)) == 0.0
+assert abs(pricing.hours_until_cheap(D(0, 15), oo, R(schedule=slots)) - 0.25) < 1e-9
+assert abs(pricing.hours_until_cheap(D(14), oo, R(schedule=slots, off_peak=False)) - 10.5) < 1e-9 and pricing.hours_until_cheap(D(14), oo, R(schedule=slots, off_peak=True)) == 0.0
+assert abs(pricing.hours_until_cheap(D(14), {**o, CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00"}, R()) - 10.5) < 1e-9  # no schedule: typed hours as before
+
 print("all pure tests passed")
