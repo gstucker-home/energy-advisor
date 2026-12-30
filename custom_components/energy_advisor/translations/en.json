@@ -93,7 +93,10 @@
       },
       "done": {
         "title": "Ready to set up",
-        "description": "Setup found and chose these sensors:\n\n{summary}\n\nPress Submit to finish. You can change any of it later under Settings on the Energy Advisor page, which is also where you add your loads (for example power plugs or air conditioner meters)."
+        "description": "Setup found and chose these sensors:\n\n{summary}{battery_note}\n\nPress Submit to finish. You can change any of it later under Settings on the Energy Advisor page, which is also where you add your loads (for example power plugs or air conditioner meters).",
+        "data": {
+          "battery_max_kw": "Battery maximum output (kW)"
+        }
       }
     },
     "abort": {

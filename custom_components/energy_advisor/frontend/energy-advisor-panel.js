@@ -52,7 +52,7 @@ const SECTIONS = [
     { k: "battery_capacity_sensor", t: "ent", dom: ["sensor"], l: "Capacity sensor (kWh)" },
     { k: "battery_kwh", t: "num", lo: 0, hi: 100, st: 0.1, u: "kWh", l: "Capacity if there is no sensor" },
     { k: "battery_max_sensor", t: "ent", dom: ["sensor"], l: "Maximum output sensor", tip: "A sensor with the inverter or battery maximum output, such as the inverter nominal power. Used instead of the number below when it reports." },
-    { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output if there is no sensor (0 = assume 5 kW)" },
+    { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output if there is no sensor (0 = unknown)" },
     { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency" },
     { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Never counted as available." },
     { k: "typical_load_w", t: "num", lo: 50, hi: 10000, st: 10, u: "W", l: "Typical house load", tip: "Average draw, used to keep enough charge for the hours before cheap power returns." },
@@ -237,8 +237,9 @@ class EnergyAdvisorPanel extends HTMLElement {
       : d.cheap_source === "grid_offpeak" ? "It is the low-rate period, so this is the grid's low rate." : "No cheap power is spare, so this is the grid's own price.";
     const headroom = d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w));
     const label = (k) => { const r = ((this._status && this._status.sources) || []).find((x) => x.key === k); return r ? r.label : k; };
-    const waiting = (d.incomplete || []).length
-      ? `<div class="sub" style="color:${d.stale ? "#b26a00" : "#c62828"};margin:0 0 6px"><b>${d.stale ? "A sensor has stopped reporting. Showing the last known figures." : "Waiting for sensors."}</b> ${esc((d.incomplete || []).map(label).join(", "))} ${d.stale ? "is not reporting." : "has not reported yet, so cheap power is unknown. Other integrations get no cheap-power figures, and Climate Control uses the grid price meanwhile."}</div>` : "";
+    const noMax = d.battery_max_unknown ? `<div class="sub" style="color:#b26a00;margin:0 0 6px"><b>Set the battery's maximum output.</b> It is not known, so the battery counts as zero cheap supply and the headroom is understated. Add it under Settings, Battery (the inverter's rating in kW, or a sensor that reports it).</div>` : "";
+    const waiting = noMax + ((d.incomplete || []).length
+      ? `<div class="sub" style="color:${d.stale ? "#b26a00" : "#c62828"};margin:0 0 6px"><b>${d.stale ? "A sensor has stopped reporting. Showing the last known figures." : "Waiting for sensors."}</b> ${esc((d.incomplete || []).map(label).join(", "))} ${d.stale ? "is not reporting." : "has not reported yet, so cheap power is unknown. Other integrations get no cheap-power figures, and Climate Control uses the grid price meanwhile."}</div>` : "");
     return `<div class="card hero">${waiting}<div class="big"><span class="price">${esc(eff === null ? "n/a" : eff.toFixed(2))}</span><span class="unit">p/kWh</span>
         <span class="chip" style="background:${lvl[1]}">${esc(lvl[0])}</span></div>
       <div class="sub">What the next unit of electricity costs to use right now. This is the price other integrations are given. The grid itself charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>

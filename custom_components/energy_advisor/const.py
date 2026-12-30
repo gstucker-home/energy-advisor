@@ -27,7 +27,7 @@ CONF_BATTERY = "battery_enabled"
 CONF_BATTERY_SOC = "battery_soc"                  # sensor, percent
 CONF_BATTERY_PSENSOR = "battery_power_sensor"     # live battery power, watts, positive = discharging
 CONF_BATTERY_INVERT = "battery_power_inverted"    # True when the sensor reports positive while CHARGING
-CONF_BATTERY_MAX_KW = "battery_max_kw"            # maximum battery output; 0 = not limited (5 kW assumed)
+CONF_BATTERY_MAX_KW = "battery_max_kw"            # maximum battery output in kW; 0 = unknown, so the battery counts as zero cheap supply
 CONF_BATTERY_MAX_SENSOR = "battery_max_sensor"      # sensor with the inverter/battery maximum output (kW or W); replaces the typed maximum when it reports
 CONF_BATTERY_RT = "battery_roundtrip"             # percent
 CONF_BATTERY_RESERVE = "battery_reserve"          # percent: never counted as available
@@ -45,7 +45,6 @@ CONF_IMPORT_LIMIT_KW = "import_limit_kw"          # supply limit: the headroom s
 CONF_GAS_METER = "gas_meter_sensor"            # yesterday's gas use, kWh
 CONF_ELEC_METER = "electricity_meter_sensor"   # yesterday's electricity use, kWh
 
-DEFAULT_BATTERY_OUT_W = 5000  # assumed battery output when no maximum is set
 
 DEFAULTS = {
     CONF_RATE_DAY: 28.0, CONF_RATE_NIGHT: 12.0, CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00",

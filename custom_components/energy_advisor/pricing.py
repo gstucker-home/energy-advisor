@@ -188,7 +188,7 @@ def protect_soc(now: datetime, o: dict, r: Readings) -> float:
 
 def battery_out_w(o: dict) -> float:
     kw = float({**DEFAULTS, **o}[CONF_BATTERY_MAX_KW])
-    return kw * 1000 if kw > 0 else float(DEFAULT_BATTERY_OUT_W)
+    return kw * 1000 if kw > 0 else 0.0  # unknown maximum: count nothing rather than guess
 
 
 def snapshot(now: datetime, o: dict, r: Readings) -> dict:
@@ -241,6 +241,7 @@ def snapshot(now: datetime, o: dict, r: Readings) -> dict:
         "battery_protect_soc": round(protect, 1), "battery_runway_h": runway, "hours_until_cheap": round(hrs, 1),
         "headroom_essential_w": None if headroom_ess is None else round(headroom_ess),
         "cheap_power_available": _cheap_available(band, headroom, level),
+        "battery_max_unknown": bool(o[CONF_BATTERY]) and battery_out_w(o) <= 0,
     }
 
 

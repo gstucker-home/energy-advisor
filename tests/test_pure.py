@@ -163,4 +163,13 @@ assert "solar_power_sensor" not in cand(items + [it("sensor.sol_pv2", "solis", "
 o2, _ = detect([("alphaess", "sensor.alpha_x_inverter_nominal_power"), ("alphaess", "sensor.alpha_x_instantaneous_battery_soc")])
 assert o2["battery_max_sensor"].endswith("inverter_nominal_power"), o2
 assert pricing.to_watts(3.0, "kW") == 3000
+
+# --- unknown battery maximum counts as zero and is flagged, never a silent 5 kW ---
+assert pricing.battery_out_w({}) == 0.0 and pricing.battery_out_w({"battery_max_kw": 3}) == 3000.0
+_o = {"battery_enabled": True, "battery_max_kw": 0.0}
+_r = pricing.Readings(import_rate_p=30.49, soc=80.0, solar_w=200.0, house_w=700.0)
+_s0 = pricing.snapshot(T(12), {**_o}, _r)
+assert _s0["battery_max_unknown"] is True and _s0["cheap_supply_w"] == 200, _s0
+_s3 = pricing.snapshot(T(12), {**_o, "battery_max_kw": 3.0}, _r)
+assert _s3["battery_max_unknown"] is False and _s3["cheap_supply_w"] == 3200, _s3
 print("all pure tests passed")

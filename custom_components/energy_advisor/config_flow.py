@@ -193,11 +193,21 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._final = {**self._opts, **self._found_opts}
         return await self.async_step_done()
 
+    def _needs_max(self) -> bool:
+        """A battery was found but nothing says how much it can output, and Energy Advisor will not guess."""
+        o = self._final
+        return bool(o.get(CONF_BATTERY)) and not o.get(CONF_BATTERY_MAX_SENSOR) and float(o.get(CONF_BATTERY_MAX_KW) or 0) <= 0
+
     async def async_step_done(self, user_input=None):
-        """Closing page: lists what was set up. Submitting it creates the entry."""
+        """Closing page: lists what was set up, and asks for the battery's maximum output when it cannot be found. Submitting creates the entry."""
+        need = self._needs_max()
         if user_input is not None:
+            if need:
+                self._final[CONF_BATTERY_MAX_KW] = float(user_input[CONF_BATTERY_MAX_KW])
             return self.async_create_entry(title="Energy Advisor", data={}, options=self._final)
-        return self.async_show_form(step_id="done", data_schema=vol.Schema({}), description_placeholders={"summary": _summary(self.hass, self._final)})
+        schema = vol.Schema({vol.Required(CONF_BATTERY_MAX_KW): _num(0.1, 50, 0.1, "kW")}) if need else vol.Schema({})
+        note = ("\n\n**Battery:** I could not find how much power your battery can output. Enter your inverter's maximum output in kW (it is on the inverter's label or in its manual). Without it the battery would count as zero cheap power.") if need else ""
+        return self.async_show_form(step_id="done", data_schema=schema, description_placeholders={"summary": _summary(self.hass, self._final), "battery_note": note})
 
     async def _step(self, name, user_input):
         keys, schema = STEPS[name]
