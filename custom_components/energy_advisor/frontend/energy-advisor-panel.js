@@ -215,16 +215,19 @@ class EnergyAdvisorPanel extends HTMLElement {
   }
 
   _hero(d, t) {
-    const grid = num(d.grid_price), low = num(t.cheap_below), high = num(t.expensive_above);
-    const lvl = grid === null ? ["Unknown", "#757575"] : grid <= low ? LEVEL.cheap : grid >= high ? LEVEL.expensive : LEVEL.normal;
-    const src = SOURCE[d.cheap_source] || [d.cheap_source || "Unknown", ""], avail = d.cheap_power_available, now = d.hours_until_cheap === 0;
+    const lvl = LEVEL[d.price_level] || ["Unknown", "#757575"], src = SOURCE[d.cheap_source] || [d.cheap_source || "Unknown", ""];
+    const avail = d.cheap_power_available, now = d.hours_until_cheap === 0, eff = num(d.effective_price);
+    const rt = num(t.battery_roundtrip) || 90;
+    const bySolar = eff !== null && num(d.export_price) !== null && Math.abs(eff - num(d.export_price)) < 0.01 && ["solar", "solar_battery"].includes(d.cheap_source);
+    const why = bySolar ? `Solar is covering the house with some to spare, so the price is what that solar would earn exported (${pence(d.export_price)}).`
+      : ["battery", "solar_battery"].includes(d.cheap_source) ? `Battery power costs the cheap night rate divided by the ${Math.round(rt)}% round-trip efficiency.`
+      : d.cheap_source === "grid_offpeak" ? "It is the cheap window, so this is the grid's cheap rate." : "No cheap power is spare, so this is the grid's own price.";
     const headroom = d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w));
-    return `<div class="card hero"><div class="big"><span class="price">${esc(grid === null ? "n/a" : grid.toFixed(2))}</span><span class="unit">p/kWh</span>
+    return `<div class="card hero"><div class="big"><span class="price">${esc(eff === null ? "n/a" : eff.toFixed(2))}</span><span class="unit">p/kWh</span>
         <span class="chip" style="background:${lvl[1]}">${esc(lvl[0])}</span></div>
-      <div class="sub">What the grid charges right now (${esc(BAND[d.band] || d.band || "unknown")}).</div>
+      <div class="sub">What the next unit of electricity costs to use right now. This is the price other integrations are given. The grid itself charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>
+      <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])} ${esc(why)}</div></span><b>${esc(src[0])}</b></div>
       <div class="row"><span>Cheap power available<div class="sub">${d.cheap_source === "grid_offpeak" ? "Anything up to the supply limit runs on cheap power" : "Headroom for optional loads: a device drawing less than this runs on cheap power"}</div></span><b>${avail === true ? "Yes" : avail === false ? "No" : "Unknown"}${headroom}</b></div>
-      <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])}</div></span><b>${esc(src[0])}</b></div>
-      <div class="row"><span>Price of the next unit<div class="sub">From that source. Spare solar is valued at what it would earn exported.</div></span><b>${esc(pence(d.effective_price))}</b></div>
       <div class="row"><span>Cheap window starts in<div class="sub">${now ? "It is on now" : "Nightly, " + esc(this._cheapHours(d, t))}</div></span><b>${now ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
   }
 
