@@ -13,7 +13,7 @@ TIMES = (CONF_NIGHT_START, CONF_NIGHT_END, CONF_PEAK_START, CONF_PEAK_END)
 BOOLS = (CONF_BATTERY, CONF_BATTERY_INVERT)
 ENTS = {  # setting: allowed entity domains. An empty value removes the setting.
     CONF_IMPORT_RATE_SENSOR: ("sensor",), CONF_OFFPEAK_SENSOR: ("binary_sensor",), CONF_EXPORT_RATE_SENSOR: ("sensor",), CONF_GAS_RATE_SENSOR: ("sensor",), CONF_RATES_SENSOR: ("event", "sensor"),
-    CONF_BATTERY_SOC: ("sensor",), CONF_BATTERY_PSENSOR: ("sensor",), CONF_BATTERY_CAP_SENSOR: ("sensor",),
+    CONF_BATTERY_SOC: ("sensor",), CONF_BATTERY_PSENSOR: ("sensor",), CONF_BATTERY_CAP_SENSOR: ("sensor",), CONF_BATTERY_MAX_SENSOR: ("sensor",),
     CONF_SOLAR_POWER: ("sensor",), CONF_HOUSE_POWER: ("sensor",), CONF_GRID_POWER: ("sensor",),
     CONF_GAS_METER: ("sensor",), CONF_ELEC_METER: ("sensor",),
 }

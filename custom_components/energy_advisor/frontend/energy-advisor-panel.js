@@ -51,7 +51,8 @@ const SECTIONS = [
     { k: "battery_power_inverted", t: "bool", l: "Power sensor is positive while charging", tip: "Tick this if your sensor uses the opposite sign." },
     { k: "battery_capacity_sensor", t: "ent", dom: ["sensor"], l: "Capacity sensor (kWh)" },
     { k: "battery_kwh", t: "num", lo: 0, hi: 100, st: 0.1, u: "kWh", l: "Capacity if there is no sensor" },
-    { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output (0 = assume 5 kW)" },
+    { k: "battery_max_sensor", t: "ent", dom: ["sensor"], l: "Maximum output sensor", tip: "A sensor with the inverter or battery maximum output, such as the inverter nominal power. Used instead of the number below when it reports." },
+    { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output if there is no sensor (0 = assume 5 kW)" },
     { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency" },
     { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Never counted as available." },
     { k: "typical_load_w", t: "num", lo: 50, hi: 10000, st: 10, u: "W", l: "Typical house load", tip: "Average draw, used to keep enough charge for the hours before cheap power returns." },
@@ -70,7 +71,7 @@ const SECTIONS = [
 
 /* Which kind of entity each sensor field can use, so a dropdown offers a handful of sensors and not every entity in Home Assistant. */
 const FILTER = { import_rate_sensor: "price", export_rate_sensor: "price", gas_rate_sensor: "price", offpeak_sensor: "flag", rates_sensor: "schedule",
-  battery_soc: "percent", battery_power_sensor: "power", battery_capacity_sensor: "energy", solar_power_sensor: "power", house_power_sensor: "power",
+  battery_soc: "percent", battery_power_sensor: "power", battery_capacity_sensor: "energy", battery_max_sensor: "power", solar_power_sensor: "power", house_power_sensor: "power",
   grid_power_sensor: "power", gas_meter_sensor: "energy", electricity_meter_sensor: "energy", load_entity: "power" };
 const OWN = /^(sensor|binary_sensor)\.(energy_advisor|climate_control)_/;
 const hasSlots = (a) => Object.values(a || {}).some((v) => Array.isArray(v) && v.some((x) => x && typeof x === "object" && ["start", "start_time", "from", "starts_at", "startsAt"].some((k) => k in x) && ["end", "end_time", "till", "to", "ends_at", "endsAt"].some((k) => k in x)));

@@ -23,6 +23,7 @@ KNOWN = {
         (CONF_BATTERY_SOC, "sensor", "_instantaneous_battery_soc", None, None),
         (CONF_BATTERY_PSENSOR, "sensor", "_instantaneous_battery_i_o", None, None),
         (CONF_BATTERY_CAP_SENSOR, "sensor", "_installed_capacity", None, None),
+        (CONF_BATTERY_MAX_SENSOR, "sensor", "_inverter_nominal_power", None, None),
     ],
 }
 LABELS = {"octopus_energy": "Octopus Energy", "alphaess": "AlphaESS"}

@@ -28,6 +28,7 @@ CONF_BATTERY_SOC = "battery_soc"                  # sensor, percent
 CONF_BATTERY_PSENSOR = "battery_power_sensor"     # live battery power, watts, positive = discharging
 CONF_BATTERY_INVERT = "battery_power_inverted"    # True when the sensor reports positive while CHARGING
 CONF_BATTERY_MAX_KW = "battery_max_kw"            # maximum battery output; 0 = not limited (5 kW assumed)
+CONF_BATTERY_MAX_SENSOR = "battery_max_sensor"      # sensor with the inverter/battery maximum output (kW or W); replaces the typed maximum when it reports
 CONF_BATTERY_RT = "battery_roundtrip"             # percent
 CONF_BATTERY_RESERVE = "battery_reserve"          # percent: never counted as available
 CONF_BATTERY_CAP_SENSOR = "battery_capacity_sensor"  # installed capacity, kWh

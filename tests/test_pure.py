@@ -158,4 +158,9 @@ assert "sensor.kettle_w" not in l["solar_power_sensor"] and "sensor.cpu" not in 
 assert o["offpeak_sensor"] == "binary_sensor.nord_flag"
 assert "export_rate_sensor" not in o and len(l["export_rate_sensor"]) == 2
 assert "solar_power_sensor" not in cand(items + [it("sensor.sol_pv2", "solis", "power", "W")], {"entities": ["sensor.sol_total"]})[0]
+
+# --- battery maximum output sensor is detected for AlphaESS ---
+o2, _ = detect([("alphaess", "sensor.alpha_x_inverter_nominal_power"), ("alphaess", "sensor.alpha_x_instantaneous_battery_soc")])
+assert o2["battery_max_sensor"].endswith("inverter_nominal_power"), o2
+assert pricing.to_watts(3.0, "kW") == 3000
 print("all pure tests passed")

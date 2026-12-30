@@ -15,7 +15,7 @@ SOURCES = [
     (CONF_IMPORT_RATE_SENSOR, "Import rate"), (CONF_OFFPEAK_SENSOR, "Low-rate (off-peak) flag"), (CONF_EXPORT_RATE_SENSOR, "Export rate"),
     (CONF_GAS_RATE_SENSOR, "Gas rate"), (CONF_RATES_SENSOR, "Rates schedule"), (CONF_SOLAR_POWER, "Solar generation"), (CONF_HOUSE_POWER, "House consumption"),
     (CONF_GRID_POWER, "Grid power"), (CONF_BATTERY_SOC, "Battery charge"), (CONF_BATTERY_PSENSOR, "Battery power"),
-    (CONF_BATTERY_CAP_SENSOR, "Battery capacity"), (CONF_GAS_METER, "Gas used yesterday"), (CONF_ELEC_METER, "Electricity used yesterday"),
+    (CONF_BATTERY_CAP_SENSOR, "Battery capacity"), (CONF_BATTERY_MAX_SENSOR, "Battery maximum output"), (CONF_GAS_METER, "Gas used yesterday"), (CONF_ELEC_METER, "Electricity used yesterday"),
 ]
 ENTITY_KEYS = ["grid_price", "effective_price", "band", "price_level", "gas_price", "export_price", "cheap_supply_w", "headroom_w",
                "headroom_essential_w", "cheap_source", "battery_soc", "battery_protect_soc", "battery_runway_h", "cheap_power_available"]

@@ -19,7 +19,7 @@ BAD = ("unknown", "unavailable", "none", "")
 
 SOURCE_KEYS = [
     CONF_IMPORT_RATE_SENSOR, CONF_OFFPEAK_SENSOR, CONF_EXPORT_RATE_SENSOR, CONF_GAS_RATE_SENSOR,
-    CONF_BATTERY_SOC, CONF_BATTERY_PSENSOR, CONF_BATTERY_CAP_SENSOR, CONF_SOLAR_POWER, CONF_HOUSE_POWER, CONF_GRID_POWER,
+    CONF_BATTERY_SOC, CONF_BATTERY_PSENSOR, CONF_BATTERY_CAP_SENSOR, CONF_BATTERY_MAX_SENSOR, CONF_SOLAR_POWER, CONF_HOUSE_POWER, CONF_GRID_POWER,
     CONF_GAS_METER, CONF_ELEC_METER,
 ]
 
@@ -39,6 +39,15 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
         if self.slots:
             prices = [s[2] for s in self.slots]
             o[CONF_RATE_NIGHT], o[CONF_RATE_DAY] = min(prices), max(prices)
+        eid = self.entry.options.get(CONF_BATTERY_MAX_SENSOR)  # the inverter's own maximum, when it reports one
+        st = self.hass.states.get(eid) if eid else None
+        if st is not None and str(st.state).lower() not in BAD:
+            try:
+                watts = pricing.to_watts(float(st.state), st.attributes.get("unit_of_measurement"))
+            except (TypeError, ValueError):
+                watts = None
+            if watts and watts > 0:
+                o[CONF_BATTERY_MAX_KW] = watts / 1000
         return o
 
     @callback

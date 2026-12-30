@@ -42,7 +42,8 @@
           "battery_roundtrip": "Round-trip efficiency (%)",
           "battery_reserve": "Reserve (%)",
           "typical_load_w": "Typical house load (W)",
-          "battery_power_inverted": "Battery power sensor is positive while charging"
+          "battery_power_inverted": "Battery power sensor is positive while charging",
+          "battery_max_sensor": "Battery maximum output sensor"
         }
       },
       "solar": {
@@ -86,7 +87,8 @@
           "battery_power_sensor": "Battery power",
           "battery_soc": "Battery charge",
           "battery_capacity_sensor": "Battery capacity",
-          "rates_sensor": "Rates schedule (today's rates)"
+          "rates_sensor": "Rates schedule (today's rates)",
+          "battery_max_sensor": "Battery maximum output (inverter rating)"
         }
       },
       "done": {
