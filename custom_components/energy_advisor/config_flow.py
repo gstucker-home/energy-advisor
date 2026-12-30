@@ -135,7 +135,8 @@ async def _gather(hass):
 
 LABELS = {CONF_IMPORT_RATE_SENSOR: "Import rate", CONF_EXPORT_RATE_SENSOR: "Export rate", CONF_GAS_RATE_SENSOR: "Gas rate", CONF_OFFPEAK_SENSOR: "Low-rate (off-peak) flag",
           CONF_RATES_SENSOR: "Rates schedule", CONF_SOLAR_POWER: "Solar power", CONF_HOUSE_POWER: "House power", CONF_GRID_POWER: "Grid power",
-          CONF_BATTERY_SOC: "Battery charge", CONF_BATTERY_PSENSOR: "Battery power", CONF_BATTERY_CAP_SENSOR: "Battery capacity", CONF_BATTERY_MAX_SENSOR: "Battery maximum output"}
+          CONF_BATTERY_SOC: "Battery charge", CONF_BATTERY_PSENSOR: "Battery power", CONF_BATTERY_CAP_SENSOR: "Battery capacity", CONF_BATTERY_MAX_SENSOR: "Battery maximum output",
+          CONF_GAS_METER: "Gas used yesterday", CONF_ELEC_METER: "Electricity used yesterday"}
 
 
 def _summary(hass, opts):

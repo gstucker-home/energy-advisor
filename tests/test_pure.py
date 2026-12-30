@@ -172,4 +172,10 @@ _s0 = pricing.snapshot(T(12), {**_o}, _r)
 assert _s0["battery_max_unknown"] is True and _s0["cheap_supply_w"] == 200, _s0
 _s3 = pricing.snapshot(T(12), {**_o, "battery_max_kw": 3.0}, _r)
 assert _s3["battery_max_unknown"] is False and _s3["cheap_supply_w"] == 3200, _s3
+
+# --- Octopus previous-day meters are found ---
+o3, _ = detect([("octopus_energy", "sensor.octopus_energy_gas_g4_42_previous_accumulative_consumption_kwh"),
+                ("octopus_energy", "sensor.octopus_energy_electricity_19_2000_previous_accumulative_consumption"),
+                ("octopus_energy", "sensor.octopus_energy_electricity_19_2000_previous_accumulative_consumption_peak")])
+assert o3["gas_meter_sensor"].endswith("consumption_kwh") and o3["electricity_meter_sensor"].endswith("2000_previous_accumulative_consumption"), o3
 print("all pure tests passed")

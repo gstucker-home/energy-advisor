@@ -15,6 +15,8 @@ KNOWN = {
         (CONF_EXPORT_RATE_SENSOR, "sensor", "_export_current_rate", "electricity", None),
         (CONF_GAS_RATE_SENSOR, "sensor", "_current_rate", "gas", None),
         (CONF_RATES_SENSOR, "event", "_current_day_rates", "electricity", "_export_"),
+        (CONF_GAS_METER, "sensor", "_previous_accumulative_consumption_kwh", "gas", None),
+        (CONF_ELEC_METER, "sensor", "_previous_accumulative_consumption", "electricity", "_export_"),
     ],
     "alphaess": [
         (CONF_SOLAR_POWER, "sensor", "_instantaneous_generation", None, None),
