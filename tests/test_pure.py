@@ -124,4 +124,22 @@ for bad in ("sensor.a", [{"name": "", "entity": "sensor.a"}], [{"name": "x" * 41
     assert options.clean({}, {CONF_LOADS: bad}, okp)[0] is None, bad
 assert len(options.clean({}, {CONF_LOADS: [{"name": str(i), "entity": f"sensor.s{i}"} for i in range(30)]}, okp)[0][CONF_LOADS]) == 30
 
+
+# --- detecting known integrations ---
+detect = load("detect").detect
+A = "sensor.alpha_ess_x_instantaneous_"
+ents = [("octopus_energy", "sensor.octopus_energy_electricity_1_2_current_rate"),
+        ("octopus_energy", "sensor.octopus_energy_electricity_1_3_export_current_rate"),
+        ("octopus_energy", "sensor.octopus_energy_gas_9_8_current_rate"),
+        ("octopus_energy", "event.octopus_energy_electricity_1_2_current_day_rates"),
+        ("octopus_energy", "event.octopus_energy_electricity_1_3_export_current_day_rates"),
+        ("alphaess", A + "generation"), ("alphaess", A + "battery_soc")]
+o, f = detect(ents)
+assert o["import_rate_sensor"].endswith("1_2_current_rate"), o
+assert o["export_rate_sensor"].endswith("export_current_rate")
+assert o["gas_rate_sensor"].startswith("sensor.octopus_energy_gas")
+assert o["rates_sensor"].endswith("1_2_current_day_rates")
+assert o["solar_power_sensor"] == A + "generation" and o["battery_enabled"] is True
+assert detect([("hue", "light.x")]) == ({}, {})
+assert "import_rate_sensor" not in detect(ents + [("octopus_energy", "sensor.octopus_energy_electricity_5_6_current_rate")])[0]
 print("all pure tests passed")

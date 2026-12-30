@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.helpers import selector as sel
+from homeassistant.helpers import entity_registry as er, selector as sel
+
+from .detect import detect
 
 from .const import *
 
@@ -101,7 +103,16 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         self._opts = dict(DEFAULTS)
-        return await self.async_step_sources()
+        reg = er.async_get(self.hass)
+        self._found_opts, found = detect((e.platform, e.entity_id) for e in reg.entities.values() if not e.disabled_by)
+        if not self._found_opts:
+            return await self.async_step_sources()
+        summary = ", ".join(found) or "your sensors"
+        return self.async_show_menu(step_id="start", menu_options=["use_found", "sources"], description_placeholders={"found": summary})
+
+    async def async_step_use_found(self, user_input=None):
+        opts = {**self._opts, **self._found_opts}
+        return self.async_create_entry(title="Energy Advisor", data={}, options=opts)
 
     async def _step(self, name, user_input):
         keys, schema = STEPS[name]

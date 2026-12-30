@@ -62,6 +62,14 @@
           "gas_meter_sensor": "Gas used yesterday",
           "electricity_meter_sensor": "Electricity used yesterday"
         }
+      },
+      "start": {
+        "title": "Found your integrations",
+        "description": "Found {found}. Use them to fill in the prices, solar, house and battery sensors? You can change any of it later on the Energy Advisor page, under Settings.",
+        "menu_options": {
+          "use_found": "Use what was found",
+          "sources": "Choose the sensors myself"
+        }
       }
     },
     "abort": {

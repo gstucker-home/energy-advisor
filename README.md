@@ -16,7 +16,7 @@ settings from Climate Control.
 
 ## Install
 
-With [HACS](https://hacs.xyz): HACS, three-dot menu, Custom repositories, add `https://github.com/gstucker-home/energy-advisor` as an Integration, then download Energy Advisor and restart Home Assistant. Then Settings, Devices & services, Add integration, Energy Advisor. A sidebar entry "Energy Advisor" appears once it is set up.
+With [HACS](https://hacs.xyz): HACS, three-dot menu, Custom repositories, add `https://github.com/gstucker-home/energy-advisor` as an Integration, then download Energy Advisor and restart Home Assistant. Then Settings, Devices & services, Add integration, Energy Advisor. Setup looks for Octopus Energy and AlphaESS and offers to fill in the price, solar, house and battery sensors from them; for anything else you choose the sensors yourself, and everything can be changed later under Settings on the page. A sidebar entry "Energy Advisor" appears once it is set up.
 
 Manually: copy `custom_components/energy_advisor` into your Home Assistant `custom_components` folder and restart.
 
