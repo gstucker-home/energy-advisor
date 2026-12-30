@@ -108,6 +108,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     else if (act === "rates") { this._modal = true; this._msg = null; this._render(true); }
     else if (act === "close") { this._modal = false; this._msg = null; this._render(true); }
     else if (act === "save") this._save(el.dataset.sec);
+    else if (act === "use") { const s = this.shadowRoot.querySelector(`[data-k="${el.dataset.k}"]`); if (s) { s.value = el.dataset.v; s.dispatchEvent(new Event("change", { bubbles: true })); s.scrollIntoView({ block: "center" }); } }
   }
 
   async _save(sec) {
@@ -148,8 +149,18 @@ class EnergyAdvisorPanel extends HTMLElement {
 
   _section(sec, o) {
     const m = this._msg && this._msg.sec === sec.id ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
-    return `<div class="card" data-sec="${sec.id}"${sec.hideIfSupplier ? " data-hide-if-supplier" : ""}><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${this._fields(sec.fields, o)}
+    const sug = sec.id === "sources" && !o.import_rate_sensor ? this._suggest() : "";
+    return `<div class="card" data-sec="${sec.id}"${sec.hideIfSupplier ? " data-hide-if-supplier" : ""}><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${sug}${this._fields(sec.fields, o)}
       <div class="actions"><button class="bt on" data-act="save" data-sec="${sec.id}">Save</button>${m}</div></div>`;
+  }
+
+  /* Price sensors already in Home Assistant (a supplier integration added later), offered as one-click choices. */
+  _suggest() {
+    const unit = /\/(k|M)Wh$/i, st = this._hass.states;
+    const c = Object.keys(st).filter((id) => id.startsWith("sensor.") && unit.test(st[id].attributes.unit_of_measurement || "") && num(st[id].state) !== null && !/gas|export|energy_advisor|climate_control/.test(id))
+      .map((id) => [id, st[id].attributes.friendly_name || id]).slice(0, 5);
+    if (!c.length) return `<div class="sub" style="margin:6px 0"><b>No supplier price sensors found.</b> If you add a supplier integration to Home Assistant later, come back here and choose its import-rate sensor.</div>`;
+    return `<div class="sugg"><b>Found in Home Assistant</b><div class="sub">These look like electricity price sensors. Pick one as the import rate, then Save.</div>${c.map((x) => `<div class="frow"><label>${esc(x[1])}<div class="sub">${esc(x[0])}</div></label><button class="bt" data-act="use" data-k="import_rate_sensor" data-v="${esc(x[0])}">Use</button></div>`).join("")}</div>`;
   }
 
   /* ---------- Info tab ---------- */
@@ -219,7 +230,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const peak = num(t.rate_peak) > 0;
     const head = live
       ? `<div class="sub">Rates come from your supplier's sensor, so there is nothing to type. The typed rates below are only a fallback. <a href="#" data-act="tab" data-tab="settings" class="lnk">Change sensors in Settings</a>.</div>`
-      : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed.</div>`;
+      : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
     return `<div class="card"><div class="hdr"><h2>Tariff</h2>${live ? "" : `<button class="bt on" data-act="rates">Edit rates</button>`}</div>${head}
       ${this._strip(t)}
       <div class="cols"><div class="row"><span>Right now<div class="sub">${esc(BAND[d.band] || d.band || "")}</div></span><b>${esc(pence(d.grid_price))} ${tag(!!(live && live.ok))}</b></div>
@@ -296,6 +307,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       .legend u{background:#c62828}.legend s{background:#f9a825}
       .badge{font-size:11px;border-radius:10px;padding:2px 8px;color:#fff;margin-left:6px} .badge.ok{background:#2e7d32}.badge.bad{background:#c62828}
       .tag{font-size:10px;font-weight:400;border-radius:8px;padding:1px 6px;margin-left:4px;background:var(--divider-color,#ddd);color:var(--secondary-text-color)} .tag.live{background:#2e7d32;color:#fff}
+      .sugg{border:1px dashed var(--primary-color,#03a9f4);border-radius:8px;padding:8px 10px;margin:6px 0}
       .lnk{color:var(--primary-color,#03a9f4)}
       .chart{width:100%;height:auto} .chart text{font-size:11px;fill:var(--secondary-text-color)} .chart .grid{stroke:var(--divider-color,#ddd);stroke-width:.5} .chart .zero{stroke:var(--secondary-text-color);stroke-width:.8;stroke-dasharray:3 3}
       .note{font-size:13px;color:var(--secondary-text-color);margin:2px 0 0}
