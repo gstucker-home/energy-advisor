@@ -203,15 +203,29 @@ class EnergyAdvisorPanel extends HTMLElement {
   }
 
   /* ---------- Info tab ---------- */
+  _cheapHours(d, t) {
+    const periods = (d.raw || {}).periods || [], low = num(t.cheap_below);
+    if (periods.length && low !== null) {                    // from the supplier's own schedule
+      const hm = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+      const sp = periods.filter((x) => x[2] <= low).map((x) => [x[0], x[1]]);
+      if (sp.length > 1 && sp[0][0] === 0 && sp[sp.length - 1][1] === 1440) { const f = sp.shift(); sp[sp.length - 1][1] = 1440 + f[1]; }
+      if (sp.length) return sp.map((x) => hm(x[0]) + " to " + hm(x[1])).join(", ");
+    }
+    return hhmm(t.night_start) + " to " + hhmm(t.night_end);
+  }
+
   _hero(d, t) {
-    const lvl = LEVEL[d.price_level] || ["Unknown", "#757575"], src = SOURCE[d.cheap_source] || [d.cheap_source || "Unknown", ""];
-    const avail = d.cheap_power_available;
-    return `<div class="card hero"><div class="big"><span class="price">${esc(num(d.effective_price) === null ? "n/a" : num(d.effective_price).toFixed(2))}</span><span class="unit">p/kWh</span>
+    const grid = num(d.grid_price), low = num(t.cheap_below), high = num(t.expensive_above);
+    const lvl = grid === null ? ["Unknown", "#757575"] : grid <= low ? LEVEL.cheap : grid >= high ? LEVEL.expensive : LEVEL.normal;
+    const src = SOURCE[d.cheap_source] || [d.cheap_source || "Unknown", ""], avail = d.cheap_power_available, now = d.hours_until_cheap === 0;
+    const headroom = d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w));
+    return `<div class="card hero"><div class="big"><span class="price">${esc(grid === null ? "n/a" : grid.toFixed(2))}</span><span class="unit">p/kWh</span>
         <span class="chip" style="background:${lvl[1]}">${esc(lvl[0])}</span></div>
-      <div class="sub">What the next unit of electricity costs right now. The grid charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>
-      <div class="row"><span>Cheap power available<div class="sub">${d.cheap_source === "grid_offpeak" ? "Anything up to the supply limit runs on cheap power" : "Headroom for optional loads: a device drawing less than this runs on cheap power"}</div></span><b>${avail === true ? "Yes" : avail === false ? "No" : "Unknown"}${d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w))}</b></div>
+      <div class="sub">What the grid charges right now (${esc(BAND[d.band] || d.band || "unknown")}).</div>
+      <div class="row"><span>Cheap power available<div class="sub">${d.cheap_source === "grid_offpeak" ? "Anything up to the supply limit runs on cheap power" : "Headroom for optional loads: a device drawing less than this runs on cheap power"}</div></span><b>${avail === true ? "Yes" : avail === false ? "No" : "Unknown"}${headroom}</b></div>
       <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])}</div></span><b>${esc(src[0])}</b></div>
-      <div class="row"><span>Cheap window starts in<div class="sub">${d.hours_until_cheap === 0 ? "It is on now" : "Nightly, " + esc(hhmm(t.night_start)) + " to " + esc(hhmm(t.night_end))}</div></span><b>${d.hours_until_cheap === 0 ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
+      <div class="row"><span>Price of the next unit<div class="sub">From that source. Spare solar is valued at what it would earn exported.</div></span><b>${esc(pence(d.effective_price))}</b></div>
+      <div class="row"><span>Cheap window starts in<div class="sub">${now ? "It is on now" : "Nightly, " + esc(this._cheapHours(d, t))}</div></span><b>${now ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
   }
 
   _supply(d, raw, t) {
