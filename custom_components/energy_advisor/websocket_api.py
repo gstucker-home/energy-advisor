@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import *
+from .options import SETTING_KEYS, clean
 
 BAD = ("unknown", "unavailable", "none", "")
 SOURCES = [
@@ -22,6 +23,7 @@ ENTITY_KEYS = ["grid_price", "effective_price", "band", "price_level", "gas_pric
 @callback
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_status)
+    websocket_api.async_register_command(hass, ws_set_options)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "energy_advisor/status"})
@@ -46,7 +48,26 @@ def ws_status(hass, connection, msg):
             if eid:
                 entities[key] = eid
                 break
-    typed = {k: o.get(k) for k in (CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_RATE_PEAK, CONF_RATE_EXPORT, CONF_GAS_PRICE, CONF_NIGHT_START, CONF_NIGHT_END,
-                                   CONF_BATTERY, CONF_BATTERY_RESERVE, CONF_BATTERY_MAX_KW, CONF_BATTERY_RT, CONF_TYPICAL_LOAD_W, CONF_IMPORT_LIMIT_KW,
-                                   CONF_CHEAP_BELOW, CONF_EXPENSIVE_ABOVE)}
-    connection.send_result(msg["id"], {"data": coordinator.data or {}, "sources": rows, "entities": entities, "typed": typed})
+    options = {k: {**DEFAULTS, **o}.get(k) for k in SETTING_KEYS}
+    connection.send_result(msg["id"], {"data": coordinator.data or {}, "sources": rows, "entities": entities, "typed": options, "options": options})
+
+
+def _entity_ok(hass, value, domains) -> bool:
+    return isinstance(value, str) and value.split(".")[0] in domains and (hass.states.get(value) is not None or er.async_get(hass).async_get(value) is not None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "energy_advisor/set_options", vol.Required("options"): dict})
+@websocket_api.require_admin
+@callback
+def ws_set_options(hass, connection, msg):
+    """Save settings from the page. Anything unknown or out of range is refused with a message the page shows."""
+    coordinator = next(iter(hass.data.get(DOMAIN, {}).values()), None)
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_loaded", "Energy Advisor is not set up")
+        return
+    new, error = clean(dict(coordinator.entry.options), msg["options"], lambda v, d: _entity_ok(hass, v, d))
+    if new is None:
+        connection.send_error(msg["id"], "invalid", error)
+        return
+    hass.config_entries.async_update_entry(coordinator.entry, options=new)  # the entry's update listener reloads the integration
+    connection.send_result(msg["id"], {"saved": sorted(msg["options"])})

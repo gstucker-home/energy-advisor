@@ -1,4 +1,4 @@
-/* Energy Advisor page: what it knows right now, and why. Read-only: nothing here changes anything. */
+/* Energy Advisor page. Info tab: what it knows right now, and why. Settings tab: the sensors and values it works from. */
 const REFRESH_MS = 10000, HISTORY_MS = 300000;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const num = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -6,6 +6,8 @@ const pence = (v) => (num(v) === null ? "n/a" : num(v).toFixed(2) + "p");
 const watts = (v) => (num(v) === null ? "n/a" : Math.round(num(v)).toLocaleString() + " W");
 const pct = (v) => (num(v) === null ? "n/a" : num(v).toFixed(1) + "%");
 const hours = (v) => (num(v) === null ? "n/a" : num(v) >= 48 ? "more than 2 days" : num(v).toFixed(1) + " h");
+const hhmm = (v) => String(v || "").slice(0, 5);
+const mins = (v) => { const p = String(v || "0:0").split(":"); return Number(p[0]) * 60 + Number(p[1] || 0); };
 const BAND = { night: "cheap window, night rate", day: "day rate", peak: "peak rate" };
 const SOURCE = {
   grid_offpeak: ["Cheap grid power", "It is the cheap window, so the grid itself is the cheap supply."],
@@ -15,22 +17,77 @@ const SOURCE = {
   grid_expensive: ["Expensive grid power", "No cheap supply is spare: the next watt comes from the grid at the full rate."],
 };
 const LEVEL = { cheap: ["Cheap", "#2e7d32"], normal: ["Normal", "#b26a00"], expensive: ["Expensive", "#c62828"] };
+const BAND_COLOUR = { night: "#2e7d32", day: "#b26a00", peak: "#c62828" };
+
+/* Rates and the hours they apply to: used by the Tariff pop-out and by the Settings tab. */
+const RATE_FIELDS = [
+  { k: "rate_day", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Day rate", tip: "Every hour that is not in the night or peak window." },
+  { k: "rate_night", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Night rate", tip: "The cheap rate. It is also what charging the battery is assumed to cost." },
+  { k: "night_start", t: "time", l: "Night rate starts" },
+  { k: "night_end", t: "time", l: "Night rate ends" },
+  { k: "rate_peak", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Peak rate (0 = none)", tip: "Only if your tariff has a dearer peak. It overrides the day and night rates during its window." },
+  { k: "peak_start", t: "time", l: "Peak rate starts" },
+  { k: "peak_end", t: "time", l: "Peak rate ends" },
+  { k: "rate_export", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Export rate", tip: "What a unit of exported solar earns. It is what a solar unit is really worth." },
+  { k: "gas_price", t: "num", lo: 0, hi: 200, st: 0.01, u: "p/kWh", l: "Gas price" },
+];
+const SECTIONS = [
+  { id: "sources", title: "Live price sensors", note: "Optional. Choose sensors from your energy supplier's integration. Units (pounds, pence, per kWh or MWh) are read from each sensor. Anything left empty uses the typed tariff below.", fields: [
+    { k: "import_rate_sensor", t: "ent", dom: ["sensor"], l: "Import rate", tip: "The price you pay per unit right now." },
+    { k: "offpeak_sensor", t: "ent", dom: ["binary_sensor"], l: "Cheap-window (off-peak) flag", tip: "On while the cheap rate applies. If not chosen, the night hours below are used." },
+    { k: "export_rate_sensor", t: "ent", dom: ["sensor"], l: "Export rate" },
+    { k: "gas_rate_sensor", t: "ent", dom: ["sensor"], l: "Gas rate" },
+  ] },
+  { id: "tariff", title: "Typed tariff", note: "Used for anything without a live sensor above, and as a fallback if a sensor stops answering. The night rate is also the cost of charging the battery.", fields: RATE_FIELDS.concat([
+    { k: "cheap_below", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Cheap at or below", tip: "At or under this price the level is Cheap." },
+    { k: "expensive_above", t: "num", lo: 0, hi: 200, st: 0.5, u: "p/kWh", l: "Expensive at or above", tip: "At or over this price the level is Expensive." },
+  ]) },
+  { id: "battery", title: "Battery", note: "Optional. Optional loads may only use the battery above the reserve plus the charge needed to run the house on typical load until the cheap window returns.", fields: [
+    { k: "battery_enabled", t: "bool", l: "I have a home battery" },
+    { k: "battery_soc", t: "ent", dom: ["sensor"], l: "Charge sensor (%)" },
+    { k: "battery_power_sensor", t: "ent", dom: ["sensor"], l: "Power sensor", tip: "Live battery power. Positive means discharging." },
+    { k: "battery_power_inverted", t: "bool", l: "Power sensor is positive while charging", tip: "Tick this if your sensor uses the opposite sign." },
+    { k: "battery_capacity_sensor", t: "ent", dom: ["sensor"], l: "Capacity sensor (kWh)" },
+    { k: "battery_kwh", t: "num", lo: 0, hi: 100, st: 0.1, u: "kWh", l: "Capacity if there is no sensor" },
+    { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Maximum output (0 = assume 5 kW)" },
+    { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency" },
+    { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Never counted as available." },
+    { k: "typical_load_w", t: "num", lo: 50, hi: 10000, st: 10, u: "W", l: "Typical house load", tip: "Average draw, used to keep enough charge for the hours before cheap power returns." },
+  ] },
+  { id: "solar", title: "Solar, house load and grid", note: "Needed to work out headroom. House consumption must not include power going into the battery. Any sensor in W or kW works.", fields: [
+    { k: "solar_power_sensor", t: "ent", dom: ["sensor"], l: "Solar generation" },
+    { k: "house_power_sensor", t: "ent", dom: ["sensor"], l: "House consumption" },
+    { k: "grid_power_sensor", t: "ent", dom: ["sensor"], l: "Grid power", tip: "Only a cross-check." },
+    { k: "import_limit_kw", t: "num", lo: 1, hi: 100, st: 0.5, u: "kW", l: "Supply limit", tip: "The headroom shown during the cheap window." },
+  ] },
+  { id: "usage", title: "Previous-day usage", note: "Optional. Yesterday's totals in kWh, passed on to other integrations.", fields: [
+    { k: "gas_meter_sensor", t: "ent", dom: ["sensor"], l: "Gas used yesterday" },
+    { k: "electricity_meter_sensor", t: "ent", dom: ["sensor"], l: "Electricity used yesterday" },
+  ] },
+];
 
 class EnergyAdvisorPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._status = null; this._hist = null; this._lastStatus = 0; this._lastHist = 0; this._busy = false; this._error = null;
+    this._tab = "info"; this._modal = false; this._msg = null; this._rendered = false;
+    this.shadowRoot.addEventListener("click", (e) => this._click(e));
   }
   set hass(h) { this._hass = h; this._tick(); }
   set narrow(_v) {}
   set panel(_v) {}
   set route(_v) {}
 
+  /* ---------- data ---------- */
   async _tick() {
     const now = Date.now();
     if (this._busy || !this._hass) return;
     if (this._status && now - this._lastStatus < REFRESH_MS) return;
+    await this._load(now);
+  }
+
+  async _load(now = Date.now()) {
     this._busy = true; this._lastStatus = now;
     try { this._status = await this._hass.callWS({ type: "energy_advisor/status" }); this._error = null; }
     catch (e) { this._error = (e && e.message) || "Energy Advisor is not set up."; }
@@ -40,18 +97,70 @@ class EnergyAdvisorPanel extends HTMLElement {
   }
 
   async _loadHistory() {
-    const ents = this._status.entities || {}, ids = [ents.effective_price, ents.headroom_w].filter(Boolean);
+    const ents = this._status.entities || {}, ids = [ents.headroom_w].filter(Boolean);
     if (!ids.length) { this._hist = null; return; }
     const end = new Date(), start = new Date(end.getTime() - 24 * 3600 * 1000);
     try {
       const r = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), end_time: end.toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true, significant_changes_only: false });
       const ts = (x) => { const v = x.lu ?? x.last_updated; return typeof v === "number" ? v * 1000 : Date.parse(v); };
       const pts = (rows) => (rows || []).map((x) => ({ t: ts(x), v: num(x.s ?? x.state) })).filter((p) => p.v !== null && p.t);
-      this._hist = { start: start.getTime(), end: end.getTime(), price: pts(r[ents.effective_price]), head: pts(r[ents.headroom_w]) };
+      this._hist = { start: start.getTime(), end: end.getTime(), head: pts(r[ents.headroom_w]) };
     } catch (_e) { this._hist = null; }
   }
 
-  /* ---------- pieces ---------- */
+  /* ---------- actions ---------- */
+  _click(e) {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const act = el.dataset.act;
+    if (act === "close" && el.classList.contains("overlay") && e.target !== el) return; // a click inside the pop-out must not close it
+    if (act === "tab") { e.preventDefault(); this._tab = el.dataset.tab; this._msg = null; this._render(true); }
+    else if (act === "rates") { this._modal = true; this._msg = null; this._render(true); }
+    else if (act === "close") { this._modal = false; this._msg = null; this._render(true); }
+    else if (act === "save") this._save(el.dataset.sec);
+  }
+
+  async _save(sec) {
+    const box = this.shadowRoot.querySelector(`[data-sec="${sec}"]`);
+    if (!box) return;
+    const options = {};
+    for (const inp of box.querySelectorAll("[data-k]")) {
+      const k = inp.dataset.k;
+      if (inp.type === "checkbox") options[k] = inp.checked;
+      else if (inp.type === "number") { if (inp.value === "") { this._msg = { sec, ok: false, text: "Fill in every number." }; this._render(true); return; } options[k] = Number(inp.value); }
+      else options[k] = inp.value;
+    }
+    try {
+      await this._hass.callWS({ type: "energy_advisor/set_options", options });
+      this._msg = { sec, ok: true, text: "Saved. Energy Advisor is reloading, this takes a few seconds." }; this._modal = false;
+      this._render(true);
+      await new Promise((r) => setTimeout(r, 5000));
+      this._lastHist = 0; await this._load();
+      this._msg = { sec, ok: true, text: "Saved." }; this._render(true);
+    } catch (e) { this._msg = { sec, ok: false, text: (e && e.message) || "Could not save." }; this._render(true); }
+  }
+
+  /* ---------- form pieces ---------- */
+  _control(f, cur) {
+    if (f.t === "bool") return `<input type="checkbox" data-k="${f.k}" ${cur ? "checked" : ""}>`;
+    if (f.t === "time") return `<input type="time" data-k="${f.k}" value="${esc(hhmm(cur))}">`;
+    if (f.t === "num") return `<input type="number" data-k="${f.k}" min="${f.lo}" max="${f.hi}" step="${f.st}" value="${esc(cur ?? "")}" style="width:96px"> <span class="sub" style="display:inline">${esc(f.u || "")}</span>`;
+    const st = this._hass.states, opts = Object.keys(st).filter((id) => f.dom.includes(id.split(".")[0])).map((id) => [id, st[id].attributes.friendly_name || id]).sort((a, b) => a[1].localeCompare(b[1]));
+    if (cur && !opts.some((o) => o[0] === cur)) opts.unshift([cur, cur]);
+    return `<select data-k="${f.k}"><option value="">(none)</option>${opts.map((o) => `<option value="${esc(o[0])}" ${o[0] === cur ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+  }
+
+  _fields(fields, o) {
+    return fields.map((f) => `<div class="frow"><label>${esc(f.l)}${f.tip ? `<div class="sub">${esc(f.tip)}</div>` : ""}</label><span>${this._control(f, o[f.k])}</span></div>`).join("");
+  }
+
+  _section(sec, o) {
+    const m = this._msg && this._msg.sec === sec.id ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
+    return `<div class="card" data-sec="${sec.id}"><h2>${esc(sec.title)}</h2><div class="sub">${esc(sec.note)}</div>${this._fields(sec.fields, o)}
+      <div class="actions"><button class="bt on" data-act="save" data-sec="${sec.id}">Save</button>${m}</div></div>`;
+  }
+
+  /* ---------- Info tab ---------- */
   _hero(d, t) {
     const lvl = LEVEL[d.price_level] || ["Unknown", "#757575"], src = SOURCE[d.cheap_source] || [d.cheap_source || "Unknown", ""];
     const avail = d.cheap_power_available;
@@ -60,7 +169,7 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="sub">What the next unit of electricity costs right now. The grid charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>
       <div class="row"><span>Cheap power available</span><b>${avail === true ? "Yes" : avail === false ? "No" : "Unknown"}</b></div>
       <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])}</div></span><b>${esc(src[0])}</b></div>
-      <div class="row"><span>Cheap window starts in<div class="sub">${d.hours_until_cheap === 0 ? "It is on now" : "Nightly, " + esc(String(t.night_start || "").slice(0, 5)) + " to " + esc(String(t.night_end || "").slice(0, 5))}</div></span><b>${d.hours_until_cheap === 0 ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
+      <div class="row"><span>Cheap window starts in<div class="sub">${d.hours_until_cheap === 0 ? "It is on now" : "Nightly, " + esc(hhmm(t.night_start)) + " to " + esc(hhmm(t.night_end))}</div></span><b>${d.hours_until_cheap === 0 ? "now" : esc(hours(d.hours_until_cheap))}</b></div></div>`;
   }
 
   _supply(d, raw, t) {
@@ -92,72 +201,136 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="row"><span>Runway at the current draw<div class="sub">Charge above the reserve, shared out over the net house draw</div></span><b>${d.battery_runway_h === null || d.battery_runway_h === undefined ? "no draw on the battery" : esc(hours(d.battery_runway_h))}</b></div></div>`;
   }
 
-  _prices(d, t) {
-    const bat = t.battery_enabled ? num(t.rate_night) / (num(t.battery_roundtrip ?? 90) / 100) : null;
-    return `<div class="card"><h2>Prices</h2>
-      <div class="row"><span>Grid, right now</span><b>${esc(pence(d.grid_price))}</b></div>
-      <div class="row"><span>Effective, the next unit<div class="sub">After solar and battery</div></span><b>${esc(pence(d.effective_price))}</b></div>
-      <div class="row"><span>Solar, worth<div class="sub">The export rate, because that is what unused solar earns</div></span><b>${esc(pence(d.export_price))}</b></div>
-      <div class="row"><span>Battery, per unit<div class="sub">Charged at the night rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div>
-      <div class="row"><span>Gas</span><b>${esc(pence(d.gas_price))}</b></div>
-      <div class="sub">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.</div></div>`;
+  _nowMinutes() {
+    const tz = this._hass && this._hass.config && this._hass.config.time_zone;
+    try { return mins(new Date().toLocaleTimeString("en-GB", { timeZone: tz || undefined, hour: "2-digit", minute: "2-digit", hour12: false })); }
+    catch (_e) { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); }
   }
 
-  _sources(rows, t) {
+  _strip(t) {
+    const inWin = (m, a, b) => { a = mins(a); b = mins(b); return a === b ? false : a < b ? m >= a && m < b : m >= a || m < b; };
+    const peak = num(t.rate_peak) > 0, segs = [];
+    for (let m = 0; m < 1440; m++) {
+      const band = peak && inWin(m, t.peak_start, t.peak_end) ? "peak" : inWin(m, t.night_start, t.night_end) ? "night" : "day";
+      if (segs.length && segs[segs.length - 1].band === band) segs[segs.length - 1].len++; else segs.push({ band, len: 1 });
+    }
+    const now = this._nowMinutes();
+    return `<div class="strip">${segs.map((s) => `<i style="width:${(s.len / 1440) * 100}%;background:${BAND_COLOUR[s.band]}" title="${esc(BAND[s.band])}"></i>`).join("")}<b style="left:${(now / 1440) * 100}%" title="Now"></b></div>
+      <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Night</span><span><u style="background:${BAND_COLOUR.day}"></u> Day</span>${peak ? `<span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span>` : ""}<span>| Now</span></div>`;
+  }
+
+  _tariff(d, s, t) {
+    const src = (k) => (s.sources || []).find((r) => r.key === k && r.set), ok = (k) => { const r = src(k); return !!(r && r.ok); };
+    const live = src("import_rate_sensor"), bat = t.battery_enabled ? num(t.rate_night) / (num(t.battery_roundtrip ?? 90) / 100) : null;
+    const tag = (liveOk) => `<span class="tag ${liveOk ? "live" : ""}">${liveOk ? "live" : "typed"}</span>`;
+    const peak = num(t.rate_peak) > 0;
+    const head = live
+      ? `<div class="sub">Rates come from your supplier's sensor, so there is nothing to type. The typed rates below are only a fallback. <a href="#" data-act="tab" data-tab="settings" class="lnk">Change sensors in Settings</a>.</div>`
+      : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed.</div>`;
+    return `<div class="card"><div class="hdr"><h2>Tariff</h2>${live ? "" : `<button class="bt on" data-act="rates">Edit rates</button>`}</div>${head}
+      ${this._strip(t)}
+      <div class="row"><span>Right now<div class="sub">${esc(BAND[d.band] || d.band || "")}</div></span><b>${esc(pence(d.grid_price))} ${tag(!!(live && live.ok))}</b></div>
+      <div class="row"><span>Day rate<div class="sub">Every hour outside the windows below</div></span><b>${esc(pence(t.rate_day))} ${tag(false)}</b></div>
+      <div class="row"><span>Night rate<div class="sub">${esc(hhmm(t.night_start))} to ${esc(hhmm(t.night_end))}</div></span><b>${esc(pence(t.rate_night))} ${tag(false)}</b></div>
+      <div class="row"><span>Peak rate<div class="sub">${peak ? esc(hhmm(t.peak_start)) + " to " + esc(hhmm(t.peak_end)) : "This tariff has no peak rate"}</div></span><b>${peak ? esc(pence(t.rate_peak)) + " " + tag(false) : "none"}</b></div>
+      <div class="row"><span>Export rate<div class="sub">What a unit of solar is worth</div></span><b>${esc(pence(d.export_price))} ${tag(ok("export_rate_sensor"))}</b></div>
+      <div class="row"><span>Gas</span><b>${esc(pence(d.gas_price))} ${tag(ok("gas_rate_sensor"))}</b></div>
+      <div class="row"><span>Battery, per unit<div class="sub">Charged at the night rate, less the round-trip loss</div></span><b>${bat === null ? "n/a" : esc(pence(bat))}</b></div>
+      <div class="sub" style="margin-top:6px">The level is Cheap at or below ${esc(pence(t.cheap_below))} and Expensive at or above ${esc(pence(t.expensive_above))}.${live ? " With a supplier flag chosen, the supplier decides when the cheap window is on; the hours above are only used if it is missing." : ""}</div></div>`;
+  }
+
+  _sources(rows) {
     const live = (rows || []).filter((r) => r.set), missing = (rows || []).filter((r) => !r.set);
     const badge = (r) => `<span class="badge ${r.ok ? "ok" : "bad"}">${r.ok ? "OK" : "not available"}</span>`;
-    return `<div class="card"><h2>Sensors in use</h2>
-      <div class="sub">Energy Advisor only reads these. Units are taken from each sensor. Where a rate sensor is not chosen, the typed tariff is used: day ${esc(pence(t.rate_day))}, night ${esc(pence(t.rate_night))}, export ${esc(pence(t.rate_export))}, gas ${esc(pence(t.gas_price))}.</div>
+    return `<div class="card"><div class="hdr"><h2>Sensors in use</h2><button class="bt" data-act="tab" data-tab="settings">Change</button></div>
+      <div class="sub">Energy Advisor only reads these. Units are taken from each sensor.</div>
       ${live.map((r) => `<div class="row"><span>${esc(r.label)}<div class="sub">${esc(r.name || r.entity)}</div></span><span>${r.ok ? esc(r.state + (r.unit ? " " + r.unit : "")) : ""} ${badge(r)}</span></div>`).join("") || '<div class="sub">No sensors chosen.</div>'}
       ${missing.length ? `<div class="sub" style="margin-top:8px">Not chosen: ${missing.map((r) => esc(r.label)).join(", ")}.</div>` : ""}</div>`;
   }
 
-  _chart(title, note, pts, h, colour, area, unit) {
+  _chart(title, note, pts, h, colour, unit) {
     if (!h || !pts.length) return `<div class="card"><h2>${esc(title)}</h2><div class="sub">No history yet.</div></div>`;
     const W = 400, H = 150, L = 40, R = 8, T = 8, B = 20, x0 = h.start, x1 = h.end;
-    const vs = pts.map((p) => p.v), lo = Math.min(0, ...vs), hi = Math.max(...vs, lo + 1), pad = (hi - lo) * 0.08;
-    const X = (t) => L + ((Math.max(x0, Math.min(x1, t)) - x0) / (x1 - x0)) * (W - L - R), Y = (v) => T + (1 - (v - lo + pad * 0) / (hi - lo + pad)) * (H - T - B);
+    const vs = pts.map((p) => p.v), lo = Math.min(0, ...vs), hi = Math.max(...vs, lo + 1);
+    const X = (t) => L + ((Math.max(x0, Math.min(x1, t)) - x0) / (x1 - x0)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
     let d = ""; pts.forEach((p, i) => { d += (i ? `L${X(p.t).toFixed(1)},${Y(pts[i - 1].v).toFixed(1)}` : `M${X(Math.max(x0, p.t)).toFixed(1)},${Y(p.v).toFixed(1)}`) + `L${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`; });
     const last = pts[pts.length - 1]; d += `L${X(x1).toFixed(1)},${Y(last.v).toFixed(1)}`;
-    const fill = area ? `<path d="${d}L${X(x1).toFixed(1)},${Y(0).toFixed(1)}L${X(pts[0].t).toFixed(1)},${Y(0).toFixed(1)}Z" fill="${colour}" opacity=".18"/>` : "";
-    const ticks = [0, 6, 12, 18, 24].map((k) => { const t = x0 + (k / 24) * (x1 - x0), lab = new Date(t).toTimeString().slice(0, 2) + ":00"; return `<text x="${X(t).toFixed(1)}" y="${H - 5}" text-anchor="middle">${lab}</text>`; }).join("");
+    const fill = `<path d="${d}L${X(x1).toFixed(1)},${Y(0).toFixed(1)}L${X(pts[0].t).toFixed(1)},${Y(0).toFixed(1)}Z" fill="${colour}" opacity=".18"/>`;
+    const ticks = [0, 6, 12, 18, 24].map((k) => { const t = x0 + (k / 24) * (x1 - x0); return `<text x="${X(t).toFixed(1)}" y="${H - 5}" text-anchor="middle">${new Date(t).toTimeString().slice(0, 2)}:00</text>`; }).join("");
     const yl = [lo, (lo + hi) / 2, hi].map((v) => `<text x="${L - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${Math.round(v)}</text><line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="grid"/>`).join("");
     const zero = lo < 0 ? `<line x1="${L}" x2="${W - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="zero"/>` : "";
     return `<div class="card"><h2>${esc(title)}</h2><div class="sub">${esc(note)}</div><svg viewBox="0 0 ${W} ${H}" class="chart">${yl}${zero}${fill}<path d="${d}" fill="none" stroke="${colour}" stroke-width="2"/>${ticks}</svg><div class="sub" style="text-align:right">${esc(unit)}, last 24 hours</div></div>`;
   }
 
-  _render() {
+  _info(s) {
+    const d = s.data || {}, raw = d.raw || {}, t = s.typed || {}, hist = this._hist;
+    return `<div class="note">Information only. It reads your tariff, solar and battery and publishes what it finds as sensors. Other integrations decide what to do with it. Updates about every ten seconds.</div>
+      <div class="grid2">${this._hero(d, t)}${this._supply(d, raw, t)}${this._battery(d, raw, t)}${this._tariff(d, s, t)}
+      ${this._chart("Headroom for optional loads", "Cheap power left after the house. Above zero, a device that draws less than this runs on cheap power.", hist ? hist.head : [], hist, "#2e7d32", "W")}
+      ${this._sources(s.sources)}</div>`;
+  }
+
+  _settingsTab(s) {
+    const o = s.options || {};
+    return `<div class="note">Everything Energy Advisor works from. Saving a section reloads Energy Advisor for a few seconds. It only ever reads these sensors.</div>
+      <div class="grid2">${SECTIONS.map((sec) => this._section(sec, o)).join("")}</div>`;
+  }
+
+  _modalHtml(s) {
+    const o = s.options || {}, m = this._msg && this._msg.sec === "rates" ? `<span class="msg bad">${esc(this._msg.text)}</span>` : "";
+    return `<div class="overlay" data-act="close"><div class="card pop" data-sec="rates"><h2>Edit rates</h2>
+      <div class="sub">The rates and the hours they apply to, in pence per kWh. Used because no supplier sensor is chosen.</div>${this._fields(RATE_FIELDS, o)}
+      <div class="actions"><button class="bt on" data-act="save" data-sec="rates">Save</button><button class="bt" data-act="close">Cancel</button>${m}</div></div></div>`;
+  }
+
+  _render(force = false) {
+    if (!force && this._rendered && (this._modal || this._tab === "settings")) return; // never redraw under someone who is typing
     const root = this.shadowRoot;
     const css = `<style>
       :host{display:block;padding:16px;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif);box-sizing:border-box}
-      h1{margin:0 0 4px;font-size:22px;font-weight:500} h2{margin:0 0 6px;font-size:16px;font-weight:500}
+      h1{margin:0;font-size:22px;font-weight:500} h2{margin:0 0 6px;font-size:16px;font-weight:500}
       .wrap{max-width:1100px;margin:0 auto} .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px}
+      .top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:4px} .tabs{display:flex;gap:4px;margin-left:auto}
+      .tab{border:0;background:transparent;color:var(--secondary-text-color);font:inherit;font-size:14px;padding:8px 16px;border-radius:18px;cursor:pointer}
+      .tab.on{background:var(--primary-color,#03a9f4);color:#fff}
       .card{background:var(--card-background-color,#fff);border-radius:12px;padding:14px 16px;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2))}
+      .hdr{display:flex;align-items:center;justify-content:space-between;gap:8px}
       .sub{font-size:12px;color:var(--secondary-text-color);margin:2px 0 6px;line-height:1.35}
       .row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 0;border-top:1px solid var(--divider-color,#ddd)} .row>span:first-child{flex:1}
       .row:first-of-type{border-top:0} .row b{white-space:nowrap}
+      .frow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-top:1px solid var(--divider-color,#ddd)} .frow label{flex:1}
+      .frow select{max-width:230px;font:inherit;font-size:13px} .frow input{font:inherit}
+      .actions{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+      .bt{border:1px solid var(--divider-color,#ccc);background:transparent;color:var(--primary-text-color);font:inherit;font-size:13px;border-radius:16px;padding:6px 16px;cursor:pointer}
+      .bt.on{background:var(--primary-color,#03a9f4);border-color:var(--primary-color,#03a9f4);color:#fff}
+      .msg{font-size:13px} .msg.ok{color:#2e7d32} .msg.bad{color:#c62828}
       .big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap} .price{font-size:44px;font-weight:600;line-height:1} .unit{font-size:16px;color:var(--secondary-text-color)}
       .chip{color:#fff;border-radius:14px;padding:3px 12px;font-size:13px;font-weight:500;margin-left:auto}
       .bar{height:8px;border-radius:4px;background:var(--divider-color,#ddd);overflow:hidden;margin:0 0 4px} .bar i{display:block;height:100%}
+      .strip{position:relative;display:flex;height:18px;border-radius:9px;overflow:hidden;margin:8px 0 2px} .strip i{display:block;height:100%}
+      .strip b{position:absolute;top:-2px;width:2px;height:22px;background:var(--primary-text-color)}
+      .ticks{display:flex;justify-content:space-between;font-size:10px;color:var(--secondary-text-color);margin-bottom:4px}
       .meter{position:relative;height:16px;border-radius:8px;background:var(--divider-color,#ddd);margin:6px 0 4px;overflow:visible}
       .meter i{position:absolute;left:0;top:0;height:100%;background:#2e7d32;border-radius:8px}
       .meter u{position:absolute;top:-3px;width:2px;height:22px;background:#c62828;text-decoration:none} .meter s{position:absolute;top:-3px;width:2px;height:22px;background:#f9a825;text-decoration:none}
-      .legend{display:flex;gap:16px;font-size:12px;color:var(--secondary-text-color);margin-bottom:6px} .legend u,.legend s{display:inline-block;width:10px;height:3px;vertical-align:middle;text-decoration:none}
+      .legend{display:flex;gap:16px;font-size:12px;color:var(--secondary-text-color);margin-bottom:6px;flex-wrap:wrap} .legend u,.legend s{display:inline-block;width:10px;height:3px;vertical-align:middle;text-decoration:none}
       .legend u{background:#c62828}.legend s{background:#f9a825}
       .badge{font-size:11px;border-radius:10px;padding:2px 8px;color:#fff;margin-left:6px} .badge.ok{background:#2e7d32}.badge.bad{background:#c62828}
+      .tag{font-size:10px;font-weight:400;border-radius:8px;padding:1px 6px;margin-left:4px;background:var(--divider-color,#ddd);color:var(--secondary-text-color)} .tag.live{background:#2e7d32;color:#fff}
+      .lnk{color:var(--primary-color,#03a9f4)}
       .chart{width:100%;height:auto} .chart text{font-size:11px;fill:var(--secondary-text-color)} .chart .grid{stroke:var(--divider-color,#ddd);stroke-width:.5} .chart .zero{stroke:var(--secondary-text-color);stroke-width:.8;stroke-dasharray:3 3}
       .note{font-size:13px;color:var(--secondary-text-color);margin:2px 0 0}
+      .overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+      .pop{width:100%;max-width:480px;max-height:90vh;overflow:auto}
     </style>`;
-    if (this._error && !this._status) { root.innerHTML = css + `<div class="wrap"><h1>Energy Advisor</h1><div class="card"><div class="sub">${esc(this._error)}</div></div></div>`; return; }
-    if (!this._status) { root.innerHTML = css + `<div class="wrap"><h1>Energy Advisor</h1><div class="sub">Loading...</div></div>`; return; }
-    const s = this._status, d = s.data || {}, raw = d.raw || {}, t = s.typed || {};
-    const hist = this._hist;
-    root.innerHTML = css + `<div class="wrap"><h1>Energy Advisor</h1>
-      <div class="note">Information only. It reads your tariff, solar and battery and publishes what it finds as sensors. Other devices decide what to do with it. Updates about every ten seconds.</div>
-      <div class="grid2">${this._hero(d, t)}${this._supply(d, raw, t)}${this._battery(d, raw, t)}${this._prices(d, t)}
-      ${this._chart("Price of the next unit", "How the effective price moved. It drops when solar or the battery covers the load, or in the cheap window.", hist ? hist.price : [], hist, "#1565c0", false, "p/kWh")}
-      ${this._chart("Headroom for optional loads", "Cheap power left after the house. Above zero, a device that draws less than this runs on cheap power.", hist ? hist.head : [], hist, "#2e7d32", true, "W")}
-      ${this._sources(s.sources, t)}</div></div>`;
+    const tabs = `<div class="top"><h1>Energy Advisor</h1><div class="tabs"><button class="tab ${this._tab === "info" ? "on" : ""}" data-act="tab" data-tab="info">Info</button><button class="tab ${this._tab === "settings" ? "on" : ""}" data-act="tab" data-tab="settings">Settings</button></div></div>`;
+    let body;
+    if (this._error && !this._status) body = `<div class="card"><div class="sub">${esc(this._error)}</div></div>`;
+    else if (!this._status) body = `<div class="sub">Loading...</div>`;
+    else body = this._tab === "settings" ? this._settingsTab(this._status) : this._info(this._status);
+    root.innerHTML = css + `<div class="wrap">${tabs}${body}</div>` + (this._modal && this._status ? this._modalHtml(this._status) : "");
+    this._rendered = true;
   }
 }
 customElements.define("energy-advisor-panel", EnergyAdvisorPanel);

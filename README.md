@@ -1,7 +1,7 @@
 # Energy Advisor
 
 A Home Assistant integration that reads your electricity tariff, battery and solar state, and publishes
-the result as plain entities. It is an advisor, not a controller: it never switches anything. Other integrations (Climate Control, dehumidifier automations, anything)
+the result as plain entities. It is an advisor, not a controller: it never switches anything. Other integrations (Climate Control, or anything you build)
 read those entities to decide when electricity is cheap, expensive or free.
 
 It depends on nothing, and nothing depends on it: consumers detect it when present and fall back to

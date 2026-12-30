@@ -32,7 +32,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if PANEL_URL not in hass.data.get("frontend_panels", {}):
         await panel_custom.async_register_panel(
             hass, webcomponent_name="energy-advisor-panel", frontend_url_path=PANEL_URL,
-            module_url=f"{STATIC}/energy-advisor-panel.js?v=2", sidebar_title="Energy Advisor",
+            module_url=f"{STATIC}/energy-advisor-panel.js?v=3", sidebar_title="Energy Advisor",
             sidebar_icon="mdi:flash", require_admin=False,
         )
     entry.async_on_unload(entry.add_update_listener(_reload))
