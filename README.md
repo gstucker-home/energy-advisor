@@ -1,18 +1,35 @@
 # Energy Advisor
 
-A Home Assistant integration that reads your electricity tariff, battery and solar state, and publishes
-the result as plain entities. It is an advisor, not a controller: it never switches anything. Other integrations (Climate Control, or anything you build)
-read those entities to decide when electricity is cheap, expensive or free.
+**Know what your next unit of electricity really costs, and how much spare solar and battery power you have.**
 
-It depends on nothing, and nothing depends on it: consumers detect it when present and fall back to
-their own settings when it is not. See [INTERFACE.md](INTERFACE.md) for the entities.
+Energy Advisor is a Home Assistant integration that reads your tariff, solar, house load and battery, and
+publishes the answers as ordinary sensors. It works with any supplier and any inverter, and it **never
+switches anything**: it only advises. Other integrations and automations (Climate Control, your own
+automations, dashboards) read its sensors to decide when to run things.
 
-## Status (0.0.1, in development)
+## What you get
 
-Done: a sidebar page (Energy Advisor) showing the live price, cheap-power headroom, battery, sensors in use and the last 24 hours; settings (live price sensors, typed tariff, battery, solar and house load, previous-day usage) with a
-config and options flow, and the pricing and headroom maths (`pricing.py`, including unit conversion).
-Not done: the entities themselves, the recompute coordinator that reads the chosen sensors, and importing
-settings from Climate Control.
+- **Price of the next unit**, in pence per kWh: the export rate while solar is spare, the battery's cost
+  while the battery has spare charge, otherwise the grid price. With a "cheap / normal / expensive" level.
+- **Cheap power available**: how many watts you can add right now before you would draw from the grid at
+  the full price, with a separate figure for essential loads that may use the battery down to its reserve.
+- **Battery**: charge, the protected level that keeps enough for the hours until low-rate power returns,
+  and the runway at the current draw.
+- **Tariff**: your rates and their hours, read live from your supplier's integration (Octopus Energy,
+  Nordpool, Amber and any integration that lists rate slots), or typed in if you have none.
+- **Loads**: add the power sensors of individual devices (CT clamps, smart plugs) to see where the house
+  load goes and what each costs per hour at the current price.
+- A **sidebar page** with Info, Loads and Settings tabs, and sensors named `sensor.energy_advisor_*`.
+
+## Setup in a minute
+
+Setup looks at what is already in your Home Assistant. Octopus Energy and AlphaESS are recognised
+directly, and for anything else it reads your Energy dashboard and each sensor's type to offer a short
+list for every field, with the best match already chosen. You see what it found before anything is saved,
+and can change any of it later under Settings.
+
+It depends on nothing, and nothing depends on it: consumers use it when present and fall back to their own
+settings when it is not. See [INTERFACE.md](INTERFACE.md) for the entities.
 
 ## Install
 
