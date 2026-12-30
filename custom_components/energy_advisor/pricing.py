@@ -244,6 +244,29 @@ def snapshot(now: datetime, o: dict, r: Readings) -> dict:
     }
 
 
+# What depends on the solar, house and battery readings. Without them these are not "zero" or "the grid", they are unknown.
+CHEAP_KEYS = ("effective_price", "price_level", "cheap_supply_w", "headroom_w", "headroom_essential_w", "cheap_source",
+              "cheap_power_available", "battery_runway_h")
+HOLD_SECONDS = 300
+
+
+def hold_or_blank(data: dict, last_good: dict | None, age_s: float | None, missing: list) -> dict:
+    """When a sensor the cheap-power figures need has not reported: keep the last complete answer for up to HOLD_SECONDS (a flaky sensor,
+    a slow start), then publish them as unknown. Returns `data` changed in place, with 'incomplete' (the missing sensor settings) and
+    'stale' (True while an older answer is being held)."""
+    data["incomplete"] = list(missing)
+    data["stale"] = False
+    if not missing:
+        return data
+    if last_good and age_s is not None and age_s <= HOLD_SECONDS:
+        data.update(last_good)
+        data["stale"] = True
+    else:
+        for key in CHEAP_KEYS:
+            data[key] = None
+    return data
+
+
 def _cheap_available(band: str, headroom: float | None, level: str) -> bool | None:
     """A fact, not an instruction: is there cheap power for more load right now? None when it cannot be told."""
     if headroom is None:

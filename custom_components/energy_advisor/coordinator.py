@@ -29,6 +29,7 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=timedelta(seconds=60))
         self.entry = entry
         self.sched_entity: str | None = None  # the schedule entity in use, chosen or found
+        self._last_good: tuple | None = None   # (time, the cheap-power figures) of the last complete reading
         self.slots: list = []                # [(start, end, pence)] from the rates schedule, empty when none is chosen
 
     @property
@@ -161,6 +162,15 @@ class AdvisorCoordinator(DataUpdateCoordinator[dict]):
         self.slots = self._read_schedule(self._number(CONF_IMPORT_RATE_SENSOR, pricing.to_pence))
         r = self.readings()
         data = pricing.snapshot(dt_util.now(), self.opts, r)
+        needed = {CONF_SOLAR_POWER: r.solar_w, CONF_HOUSE_POWER: r.house_w}
+        if self.opts.get(CONF_BATTERY):
+            needed[CONF_BATTERY_SOC] = r.soc
+        missing = [k for k, v in needed.items() if self.opts.get(k) and v is None]      # chosen, but not reporting
+        now = dt_util.utcnow()
+        if not missing:
+            self._last_good = (now, {k: data.get(k) for k in pricing.CHEAP_KEYS})
+        pricing.hold_or_blank(data, self._last_good[1] if self._last_good else None,
+                              (now - self._last_good[0]).total_seconds() if self._last_good else None, missing)
         data["battery_soc"] = r.soc
         data["raw"] = {"soc": r.soc, "battery_w": r.battery_w, "solar_w": r.solar_w, "house_w": r.house_w, "grid_w": r.grid_w,
                        "capacity_kwh": pricing.capacity_kwh(self.opts, r) or None,

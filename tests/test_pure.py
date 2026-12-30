@@ -99,4 +99,17 @@ assert pricing.parse_slots({"state_class": "measurement", "friendly_name": "x"},
 dup = {"a": [{"start": D(0), "end": D(1), "value": 5.0}], "b": [{"start": D(0), "end": D(1), "value": 5.0}]}
 assert len(pricing.parse_slots(dup, P)) == 1
 
+# restart / flaky sensor: hold the last complete answer for a while, then say unknown (never a confident "grid price")
+good = {"effective_price": 12.0, "price_level": "cheap", "cheap_supply_w": 6000, "headroom_w": 5000, "headroom_essential_w": 5000,
+        "cheap_source": "solar_battery", "cheap_power_available": True, "battery_runway_h": None}
+fresh = lambda: {"grid_price": 30.49, "band": "day", "effective_price": 30.49, "cheap_source": "grid_expensive", "headroom_w": None, "gas_price": 7.59}
+d = pricing.hold_or_blank(fresh(), good, 30, [])
+assert d["incomplete"] == [] and d["stale"] is False and d["effective_price"] == 30.49          # nothing missing: untouched
+d = pricing.hold_or_blank(fresh(), good, 120, ["solar_power_sensor"])
+assert d["stale"] is True and d["effective_price"] == 12.0 and d["headroom_w"] == 5000 and d["incomplete"] == ["solar_power_sensor"] and d["grid_price"] == 30.49
+d = pricing.hold_or_blank(fresh(), good, 301, ["solar_power_sensor"])                           # too old
+assert d["stale"] is False and all(d[k] is None for k in pricing.CHEAP_KEYS) and d["grid_price"] == 30.49 and d["band"] == "day"
+d = pricing.hold_or_blank(fresh(), None, None, ["house_power_sensor", "battery_soc"])           # just restarted: nothing to hold
+assert all(d[k] is None for k in pricing.CHEAP_KEYS) and d["incomplete"] == ["house_power_sensor", "battery_soc"]
+
 print("all pure tests passed")

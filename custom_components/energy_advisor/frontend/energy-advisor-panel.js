@@ -17,7 +17,7 @@ const SOURCE = {
   grid_expensive: ["Expensive grid power", "No cheap supply is spare: the next watt comes from the grid at the full rate."],
 };
 const LEVEL = { cheap: ["Cheap", "#2e7d32"], normal: ["Normal", "#b26a00"], expensive: ["Expensive", "#c62828"] };
-const BAND_COLOUR = { night: "#2e7d32", day: "#b26a00", peak: "#c62828" };
+const BAND_COLOUR = { night: "#2e7d32", day: "#ef6c00", peak: "#c62828" };   // green cheap, orange standard, red peak
 
 /* Rates and the hours they apply to: used by the Tariff pop-out and by the Settings tab. */
 const RATE_FIELDS = [
@@ -223,7 +223,10 @@ class EnergyAdvisorPanel extends HTMLElement {
       : ["battery", "solar_battery"].includes(d.cheap_source) ? `Battery power costs the cheap night rate divided by the ${Math.round(rt)}% round-trip efficiency.`
       : d.cheap_source === "grid_offpeak" ? "It is the cheap window, so this is the grid's cheap rate." : "No cheap power is spare, so this is the grid's own price.";
     const headroom = d.cheap_source === "grid_offpeak" || num(d.headroom_w) === null ? "" : ", " + esc(watts(d.headroom_w));
-    return `<div class="card hero"><div class="big"><span class="price">${esc(eff === null ? "n/a" : eff.toFixed(2))}</span><span class="unit">p/kWh</span>
+    const label = (k) => { const r = ((this._status && this._status.sources) || []).find((x) => x.key === k); return r ? r.label : k; };
+    const waiting = (d.incomplete || []).length
+      ? `<div class="sub" style="color:${d.stale ? "#b26a00" : "#c62828"};margin:0 0 6px"><b>${d.stale ? "A sensor has stopped reporting. Showing the last known figures." : "Waiting for sensors."}</b> ${esc((d.incomplete || []).map(label).join(", "))} ${d.stale ? "is not reporting." : "has not reported yet, so cheap power is unknown. Other integrations get no cheap-power figures, and Climate Control uses the grid price meanwhile."}</div>` : "";
+    return `<div class="card hero">${waiting}<div class="big"><span class="price">${esc(eff === null ? "n/a" : eff.toFixed(2))}</span><span class="unit">p/kWh</span>
         <span class="chip" style="background:${lvl[1]}">${esc(lvl[0])}</span></div>
       <div class="sub">What the next unit of electricity costs to use right now. This is the price other integrations are given. The grid itself charges ${esc(pence(d.grid_price))} (${esc(BAND[d.band] || d.band || "unknown")}).</div>
       <div class="row"><span>Where it comes from<div class="sub">${esc(src[1])} ${esc(why)}</div></span><b>${esc(src[0])}</b></div>
@@ -276,7 +279,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const now = this._nowMinutes();
     return `<div class="strip">${segs.map((s) => `<i style="width:${(s.len / 1440) * 100}%;background:${BAND_COLOUR[s.band]}" title="${esc(BAND[s.band])}"></i>`).join("")}<b style="left:${(now / 1440) * 100}%" title="Now"></b></div>
       <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-      <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Night</span><span><u style="background:${BAND_COLOUR.day}"></u> Day</span>${peak ? `<span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span>` : ""}<span>| Now</span></div>`;
+      <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
   }
 
   _tariff(d, s, t) {
@@ -285,7 +288,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const tag = (liveOk) => (liveOk ? `<span class="tag live">live</span>` : "");
     const nightP = sched ? num(raw.rate_min) : num(t.rate_night);
     const bat = t.battery_enabled ? nightP / (num(t.battery_roundtrip ?? 90) / 100) : null;
-    const peak = num(t.rate_peak) > 0, lowTh = num(t.cheap_below), highTh = num(t.expensive_above);
+    const peak = num(t.rate_peak) > 0;
     const head = sched
       ? `<div class="sub">Every rate and its hours come from your supplier's rates schedule, so there is nothing to type.</div>`
       : live
@@ -293,11 +296,12 @@ class EnergyAdvisorPanel extends HTMLElement {
         : `<div class="sub">No supplier sensor is chosen, so these are the rates and hours you typed. Added an energy supplier integration since? <a href="#" data-act="tab" data-tab="settings" class="lnk">Choose its sensors in Settings</a> and the live rates replace these.</div>`;
     let strip = "", rateRows = "";
     if (sched) {
-      const col = (p) => (p <= lowTh ? BAND_COLOUR.night : p >= highTh ? BAND_COLOUR.peak : BAND_COLOUR.day);
+      const prices = [...new Set(periods.map((x) => Number(x[2].toFixed(2))))].sort((a, b) => a - b);   // colour by the rate's role, not by price level
+      const col = (p) => { p = Number(p.toFixed(2)); return prices.length === 1 ? BAND_COLOUR.day : p === prices[0] ? BAND_COLOUR.night : prices.length >= 3 && p === prices[prices.length - 1] ? BAND_COLOUR.peak : BAND_COLOUR.day; };
       const hm = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
       strip = `<div class="strip">${periods.map((x) => `<i style="width:${((x[1] - x[0]) / 1440) * 100}%;background:${col(x[2])}" title="${esc(pence(x[2]))}"></i>`).join("")}<b style="left:${(this._nowMinutes() / 1440) * 100}%" title="Now"></b></div>
         <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-        <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Normal</span><span><u style="background:${BAND_COLOUR.peak}"></u> Expensive</span><span>| Now</span></div>`;
+        <div class="legend"><span><u style="background:${BAND_COLOUR.night}"></u> Cheap</span><span><u style="background:${BAND_COLOUR.day}"></u> Standard</span><span><u style="background:${BAND_COLOUR.peak}"></u> Peak</span><span>| Now</span></div>`;
       const groups = {};
       const spans = {};
       periods.forEach((x) => { const k = x[2].toFixed(2); (spans[k] = spans[k] || []).push([x[0], x[1]]); });
