@@ -123,6 +123,12 @@ async def _gather(hass):
         pass
     known, found = detect((i["platform"], i["entity_id"]) for i in items)
     generic, lists = candidates(items, energy)
+    lists = {k: list(v) for k, v in lists.items()}
+    for k, eid in known.items():
+        if isinstance(eid, str) and "." in eid and k != CONF_BATTERY:
+            lists.setdefault(k, [])
+            if eid not in lists[k]:
+                lists[k].append(eid)
     return {**generic, **known}, found, lists
 
 
@@ -166,7 +172,7 @@ class EnergyAdvisorFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_review(self, user_input=None):
         """One page with a short list for each field, the best guess already chosen."""
-        keys = list(self._lists)
+        keys = [k for k in self._lists if self._lists[k]]
         if user_input is not None:
             opts = _merge({**self._opts, **self._found_opts}, user_input, keys)
             opts[CONF_BATTERY] = bool(opts.get(CONF_BATTERY_SOC))

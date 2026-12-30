@@ -85,7 +85,8 @@
           "grid_power_sensor": "Grid power",
           "battery_power_sensor": "Battery power",
           "battery_soc": "Battery charge",
-          "battery_capacity_sensor": "Battery capacity"
+          "battery_capacity_sensor": "Battery capacity",
+          "rates_sensor": "Rates schedule (today's rates)"
         }
       },
       "done": {
