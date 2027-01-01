@@ -16,6 +16,7 @@ ENTS = {  # setting: allowed entity domains. An empty value removes the setting.
     CONF_BATTERY_SOC: ("sensor",), CONF_BATTERY_PSENSOR: ("sensor",), CONF_BATTERY_CAP_SENSOR: ("sensor",), CONF_BATTERY_MAX_SENSOR: ("sensor",),
     CONF_SOLAR_POWER: ("sensor",), CONF_HOUSE_POWER: ("sensor",), CONF_GRID_POWER: ("sensor",),
     CONF_GAS_METER: ("sensor",), CONF_ELEC_METER: ("sensor",),
+    CONF_E_SOLAR: ("sensor",), CONF_E_IMPORT: ("sensor",), CONF_E_EXPORT: ("sensor",), CONF_E_CHARGE: ("sensor",), CONF_E_DISCHARGE: ("sensor",),
 }
 MAX_LOADS = 30
 SETTING_KEYS = list(NUM) + list(TIMES) + list(BOOLS) + list(ENTS) + [CONF_LOADS]

@@ -1,7 +1,7 @@
 {
   "domain": "energy_advisor",
   "name": "Energy Advisor",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "config_flow": true,
   "documentation": "https://github.com/gstucker-home/energy-advisor",
   "codeowners": [

@@ -29,6 +29,7 @@ KNOWN = {
     ],
 }
 LABELS = {"octopus_energy": "Octopus Energy", "alphaess": "AlphaESS"}
+SUPPLIERS = ("octopus_energy",)   # the integrations above that are energy suppliers (the others are inverters)
 
 
 def detect(entities):

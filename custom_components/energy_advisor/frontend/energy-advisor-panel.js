@@ -1,4 +1,5 @@
-/* Energy Advisor page. Info tab: what it knows right now, and why. Settings tab: the sensors and values it works from. */
+/* Energy Advisor page. Info tab: what it knows right now, and why. Supplier tab: the supplier's own data. Settings tab: the sensors and values it works from. */
+import { solarMethods } from "./energy-advisor-solar.js?v=9";
 const REFRESH_MS = 10000;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const num = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -63,6 +64,13 @@ const SECTIONS = [
     { k: "grid_power_sensor", t: "ent", dom: ["sensor"], l: "Grid power", tip: "Only a cross-check." },
     { k: "import_limit_kw", t: "num", lo: 1, hi: 100, st: 0.5, u: "kW", l: "Supply limit", tip: "The headroom shown during the low-rate period." },
   ] },
+  { id: "energy", title: "Solar and storage energy totals", note: "The kWh counters behind the Solar tab's energy balance. Leave them empty to use the ones the Home Assistant Energy dashboard already has. They must be energy counters that Home Assistant keeps long-term statistics for.", fields: [
+    { k: "solar_energy_sensor", t: "ent", dom: ["sensor"], l: "Solar generated" },
+    { k: "grid_import_energy_sensor", t: "ent", dom: ["sensor"], l: "Grid import" },
+    { k: "grid_export_energy_sensor", t: "ent", dom: ["sensor"], l: "Grid export" },
+    { k: "battery_charge_energy_sensor", t: "ent", dom: ["sensor"], l: "Battery charged" },
+    { k: "battery_discharge_energy_sensor", t: "ent", dom: ["sensor"], l: "Battery discharged" },
+  ] },
   { id: "usage", title: "Previous-day usage", note: "Optional. Yesterday's totals in kWh, passed on to other integrations.", fields: [
     { k: "gas_meter_sensor", t: "ent", dom: ["sensor"], l: "Gas used yesterday" },
     { k: "electricity_meter_sensor", t: "ent", dom: ["sensor"], l: "Electricity used yesterday" },
@@ -72,7 +80,7 @@ const SECTIONS = [
 /* Which kind of entity each sensor field can use, so a dropdown offers a handful of sensors and not every entity in Home Assistant. */
 const FILTER = { import_rate_sensor: "price", export_rate_sensor: "price", gas_rate_sensor: "price", offpeak_sensor: "flag", rates_sensor: "schedule",
   battery_soc: "percent", battery_power_sensor: "power", battery_capacity_sensor: "energy", battery_max_sensor: "power", solar_power_sensor: "power", house_power_sensor: "power",
-  grid_power_sensor: "power", gas_meter_sensor: "energy", electricity_meter_sensor: "energy", load_entity: "power" };
+  grid_power_sensor: "power", solar_energy_sensor: "energy", grid_import_energy_sensor: "energy", grid_export_energy_sensor: "energy", battery_charge_energy_sensor: "energy", battery_discharge_energy_sensor: "energy", gas_meter_sensor: "energy", electricity_meter_sensor: "energy", load_entity: "power" };
 const OWN = /^(sensor|binary_sensor)\.(energy_advisor|climate_control)_/;
 const hasSlots = (a) => Object.values(a || {}).some((v) => Array.isArray(v) && v.some((x) => x && typeof x === "object" && ["start", "start_time", "from", "starts_at", "startsAt"].some((k) => k in x) && ["end", "end_time", "till", "to", "ends_at", "endsAt"].some((k) => k in x)));
 const KIND = {
@@ -91,7 +99,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     this._status = null; this._lastStatus = 0; this._busy = false; this._error = null;
     this._tab = "info"; this._modal = false; this._msg = null; this._rendered = false;
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
-    this.shadowRoot.addEventListener("change", (e) => { if (e.target.dataset && (e.target.dataset.k === "import_rate_sensor" || e.target.dataset.k === "rates_sensor")) this._applySupplier(); });
+    this.shadowRoot.addEventListener("change", (e) => { if (this._solarInput(e.target)) return; const a = e.target.dataset && e.target.dataset.act; if (a === "from" || a === "to") { this["_" + a] = e.target.value; if (this._from && this._to && this._from > this._to) { const t = this._from; this._from = this._to; this._to = t; } this._render(true); return; } if (e.target.dataset && (e.target.dataset.k === "import_rate_sensor" || e.target.dataset.k === "rates_sensor")) this._applySupplier(); });
   }
   set hass(h) { this._hass = h; this._tick(); }
   set narrow(_v) {}
@@ -101,6 +109,8 @@ class EnergyAdvisorPanel extends HTMLElement {
   /* ---------- data ---------- */
   async _tick() {
     const now = Date.now();
+    if (this._tab === "supplier" && this._hass) this._loadSupplier(now);
+    if (this._tab === "solar" && this._hass) this._loadSolar(now);
     if (this._busy || !this._hass) return;
     if (this._status && now - this._lastStatus < REFRESH_MS) return;
     await this._load(now);
@@ -114,15 +124,74 @@ class EnergyAdvisorPanel extends HTMLElement {
     this._render();
   }
 
+  async _loadSupplier(now = Date.now(), force = false) {
+    if (this._supBusy || (!force && this._sup && now - this._supAt < 60000)) return;
+    this._supBusy = true; this._supAt = now;
+    try { this._sup = await this._hass.callWS({ type: "energy_advisor/supplier" }); this._supErr = null; }
+    catch (e) { this._supErr = (e && e.message) || "Could not read the supplier data."; }
+    this._supBusy = false;
+    if (this._sup && (!this._hist || now - this._histAt > 600000)) await this._loadHistory(now);
+    if (this._tab === "supplier") this._render(true);
+  }
+
+  /* Daily totals the supplier has reported. The last days are exact (Home Assistant's history, dated by the sensor's own last_reset).
+     Older days come from long-term statistics, which are dated by when Home Assistant received them, so they are moved back by the delay measured where both overlap. */
+  async _loadHistory(now) {
+    this._histAt = now;
+    const map = { ...(this._sup.history || {}) };
+    const ids = Object.values(map).filter(Boolean);
+    this._hist = {}; this._histNote = "";
+    if (!ids.length) return;
+    const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    // The supplier integration's own long-term statistics (what the Energy dashboard uses): exact dates, and they reach back to when it first imported.
+    const ext = {};
+    if (this._sup.platform === "octopus_energy") {
+      const sid = (id) => "octopus_energy:" + id.replace(/^sensor\.octopus_energy_/, "");
+      try {
+        const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: "2015-01-01T00:00:00Z", end_time: new Date(now).toISOString(), statistic_ids: ids.map(sid), period: "day", types: ["change"] });
+        for (const [k, id] of Object.entries(map)) { const out = {}; for (const x of r[sid(id)] || []) if (num(x.change) !== null && x.change > 0) out[ymd(new Date(x.start))] = x.change; if (Object.keys(out).length) ext[k] = out; }
+      } catch (e) { /* fall back to the sensors' own history below */ }
+    }
+    let exact = {}, stats = {};
+    try {
+      const r = await this._hass.callWS({ type: "history/history_during_period", start_time: new Date(now - 120 * 86400000).toISOString(), end_time: new Date(now).toISOString(),
+        entity_ids: ids, include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false });
+      for (const [k, id] of Object.entries(map)) { if (!id) continue; const out = {}; let a = {}; for (const st of r[id] || []) { if (st.a) a = st.a; const v = num(st.s), d = String(a.last_reset || "").slice(0, 10); if (v !== null && d) out[d] = v; } exact[k] = out; }
+    } catch (e) { exact = {}; }
+    try {
+      const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: new Date(now - 400 * 86400000).toISOString(), end_time: new Date(now).toISOString(), statistic_ids: ids, period: "day", types: ["change"] });
+      for (const [k, id] of Object.entries(map)) { if (!id) continue; const out = {}; for (const x of r[id] || []) if (num(x.change) !== null && x.change > 0) out[ymd(new Date(x.start))] = x.change; stats[k] = out; }
+    } catch (e) { stats = {}; }
+    const shiftDay = (d, n) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - n); return ymd(t); };
+    const merged = {};
+    for (const k of Object.keys(map)) {
+      if (!map[k]) continue;
+      const ex = { ...(ext[k] || {}), ...(exact[k] || {}) }, st = ext[k] ? {} : (stats[k] || {});
+      let best = 0, bestN = -1;
+      for (let lag = 0; lag <= 4; lag++) { let n = 0; for (const d of Object.keys(ex)) if (st[shiftDay(d, -lag)] !== undefined && Math.abs(st[shiftDay(d, -lag)] - ex[d]) < 0.02) n++; if (n > bestN) { bestN = n; best = lag; } }
+      const out = {}; for (const [d, v] of Object.entries(st)) out[shiftDay(d, best)] = v;
+      merged[k] = { ...out, ...ex };
+    }
+    this._hist = merged;
+  }
+
   /* ---------- actions ---------- */
   _click(e) {
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const act = el.dataset.act;
+    if (this._solarAction(act, el)) return;
     if (act === "close" && el.classList.contains("overlay") && e.target !== el) return; // a click inside the pop-out must not close it
-    if (act === "tab") { e.preventDefault(); this._tab = el.dataset.tab; this._msg = null; this._render(true); }
+    if (act === "tab") { e.preventDefault(); this._tab = el.dataset.tab; this._msg = null; this._render(true); if (this._tab === "supplier") this._loadSupplier(Date.now(), true); if (this._tab === "solar") this._loadSolar(Date.now(), true); }
+    else if (act === "usesupplier") { const sel = this.shadowRoot.getElementById("supsel"); if (sel && sel.value) this._setSupplier(sel.value); }
+    else if (act === "nosupplier") this._setSupplier(null);
+    else if (act === "sensors") { this._showSens = !this._showSens; this._render(true); }
+    else if (act === "range") { this._rng = el.dataset.m; this._render(true); }
+    else if (act === "histmode") { this._histMode = el.dataset.m; this._render(true); }
     else if (act === "rates") { this._modal = true; this._msg = null; this._render(true); }
-    else if (act === "close") { this._modal = false; this._msg = null; this._render(true); }
+    else if (act === "close") { this._modal = false; this._loadPop = null; this._solBig = false; this._msg = null; this._render(true); }
+    else if (act === "loadhist") this._openLoadHist(el.dataset.e, el.dataset.n);
+    else if (act === "loadrange" && this._loadPop) this._openLoadHist(this._loadPop.eid, this._loadPop.name, el.dataset.m);
     else if (act === "save") this._save(el.dataset.sec);
     else if (act === "addload") { const l = this.shadowRoot.querySelector(".loadlist"); if (l) { l.insertAdjacentHTML("beforeend", this._loadRow({})); this._fillSelects(); } }
     else if (act === "rmload") { const r = el.closest(".loadrow"); if (r) r.remove(); }
@@ -365,9 +434,9 @@ class EnergyAdvisorPanel extends HTMLElement {
     const house = num(raw.house_w), ok = loads.filter((l) => l.ok), metered = ok.reduce((a, l) => a + l.watts, 0);
     const rest = house === null ? null : house - metered, scale = Math.max(house || 0, metered, 1);
     const perHour = (w) => (eff === null ? "n/a" : (w / 1000 * eff).toFixed(1) + "p/h");
-    const rows = loads.slice().sort((a, b) => (b.watts ?? -1) - (a.watts ?? -1)).map((l) => `<div class="row"><span>${esc(l.name)}<div class="sub">${esc(l.entity)}</div>
+    const rows = loads.slice().sort((a, b) => (b.watts ?? -1) - (a.watts ?? -1)).map((l) => `<div class="row"><span>${esc(l.name)}<div class="sub">${esc(l.entity)} · ${this._ago(l.entity)}</div>
         ${l.ok ? `<div class="bar" style="margin-top:4px"><i style="width:${Math.max(0, Math.min(100, (l.watts / scale) * 100))}%;background:#1565c0"></i></div>` : ""}</span>
-        <span style="text-align:right">${l.ok ? `<b>${esc(watts(l.watts))}</b><div class="sub">${esc(perHour(l.watts))} at ${esc(pence(eff))}</div>` : `<span class="badge bad">not available</span>`}</span></div>`).join("");
+        <span style="text-align:right">${l.ok ? `<b>${esc(watts(l.watts))}</b><div class="sub">${esc(perHour(l.watts))} at ${esc(pence(eff))}</div>` : `<span class="badge bad">not available</span>`}<div><button class="bt" style="margin-top:4px" data-act="loadhist" data-e="${esc(l.entity)}" data-n="${esc(l.name)}">History</button></div></span></div>`).join("");
     return `<div class="note">Individual loads with their own power sensor. Their power is part of the house load, not extra to it.</div>
       <div class="grid2">
         <div class="card"><h2>Where the house load goes</h2>
@@ -376,6 +445,44 @@ class EnergyAdvisorPanel extends HTMLElement {
           <div class="row"><span>Everything else<div class="sub">${rest !== null && rest < 0 ? "Below zero: the sensors disagree a little, or a metered load is also being counted elsewhere" : "Not metered individually"}</div></span><b>${rest === null ? "n/a" : esc(watts(Math.max(0, rest)))}</b></div>
           <div class="sub" style="margin-top:6px">Cost per hour uses the price of the next unit, ${esc(pence(eff))}.</div></div>
         <div class="card"><div class="hdr"><h2>Metered loads</h2><button class="bt" data-act="tab" data-tab="settings">Change</button></div>${rows}</div></div>`;
+  }
+
+  /* When a sensor last reported, as "updated 5 min ago". */
+  _ago(eid) {
+    const st = this._hass && this._hass.states[eid];
+    if (!st) return "not found";
+    const sec = Math.max(0, (Date.now() - new Date(st.last_updated).getTime()) / 1000);
+    const t = sec < 90 ? "just now" : sec < 5400 ? Math.round(sec / 60) + " min ago" : sec < 129600 ? Math.round(sec / 3600) + " h ago" : Math.round(sec / 86400) + " days ago";
+    return `<span title="${esc(new Date(st.last_updated).toLocaleString())}">updated ${t}</span>`;
+  }
+
+  async _openLoadHist(eid, name, range = "24h") {
+    this._loadPop = { eid, name, range, data: null, error: null }; this._render(true);
+    const day = range === "24h", days = range === "7d" ? 7 : 30, now = Date.now();
+    try {
+      const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: new Date(now - (day ? 24 * 3600000 : days * 86400000)).toISOString(), end_time: new Date(now).toISOString(), statistic_ids: [eid], period: day ? "hour" : "day", types: ["mean", "max"] });
+      const unit = (this._hass.states[eid] && this._hass.states[eid].attributes.unit_of_measurement) || "W", f = /^kW$/i.test(unit) ? 1000 : 1;
+      this._loadPop.data = (r[eid] || []).filter((x) => num(x.mean) !== null).map((x) => ({ t: x.start, w: x.mean * f, max: (num(x.max) ?? x.mean) * f }));
+    } catch (e) { this._loadPop.error = (e && e.message) || "Could not read the history."; }
+    if (this._loadPop && this._loadPop.eid === eid) this._render(true);
+  }
+
+  _loadPopHtml() {
+    const lp = this._loadPop; if (!lp) return "";
+    const pill = (m, t) => `<button class="bt ${lp.range === m ? "on" : ""}" data-act="loadrange" data-m="${m}">${t}</button>`;
+    let body = `<div class="sub">Loading...</div>`;
+    if (lp.error) body = `<div class="sub">${esc(lp.error)}</div>`;
+    else if (lp.data && !lp.data.length) body = `<div class="sub">No history kept for this sensor. Home Assistant only keeps long-term history for sensors that report a measurement (power or energy).</div>`;
+    else if (lp.data) {
+      const day = lp.range === "24h", d = lp.data, hrsEach = day ? 1 : 24;
+      const kwh = d.reduce((a, x) => a + x.w * hrsEach / 1000, 0), peak = Math.max(...d.map((x) => x.max)), avg = d.reduce((a, x) => a + x.w, 0) / d.length;
+      const items = d.map((x) => { const t = new Date(x.t); return { v: day ? x.w : x.w * 24 / 1000, colour: "#1565c0", label: day ? (t.getHours() % 6 === 0 ? String(t.getHours()).padStart(2, "0") + ":00" : "") : t.getDate() + "/" + (t.getMonth() + 1), tip: day ? `${String(t.getHours()).padStart(2, "0")}:00: average ${Math.round(x.w)} W` : `${t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${(x.w * 24 / 1000).toFixed(2)} kWh` }; });
+      body = `<h2 style="margin-top:6px">${day ? "Average power each hour (W)" : "Energy each day (kWh)"}</h2>${this._bars(items, { h: 170, every: day ? 1 : Math.max(1, Math.ceil(items.length / 8)) })}
+        <div class="row"><span>Energy used</span><b>${kwh.toFixed(2)} kWh</b></div><div class="row"><span>Average power</span><b>${Math.round(avg)} W</b></div><div class="row"><span>Highest reading</span><b>${Math.round(peak)} W</b></div>
+        <div class="sub">Worked out from Home Assistant's own long-term statistics for this sensor.</div>`;
+    }
+    return `<div class="overlay" data-act="close"><div class="card pop" style="max-width:640px"><div class="hdr"><h2>${esc(lp.name)}</h2><button class="bt" data-act="close">Close</button></div>
+      <div class="sub">${esc(lp.eid)} · ${this._ago(lp.eid)}</div><div class="actions" style="margin:6px 0">${pill("24h", "Last 24 hours")}${pill("7d", "7 days")}${pill("30d", "30 days")}</div>${body}</div></div>`;
   }
 
   _loadRow(l) {
@@ -389,11 +496,167 @@ class EnergyAdvisorPanel extends HTMLElement {
       <div class="actions"><button class="bt" data-act="addload">Add a load</button><button class="bt on" data-act="save" data-sec="loads">Save</button>${m}</div></div>`;
   }
 
+
+  /* ---------- Supplier tab: only what the supplier's own integration publishes ---------- */
+  _t(iso) {
+    const d = new Date(iso); if (isNaN(d)) return "";
+    const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }), today = new Date().toDateString() === d.toDateString();
+    return today ? hm : d.toLocaleDateString([], { weekday: "short" }) + " " + hm;
+  }
+  _hasSupplier() { const c = this._status && this._status.suppliers && this._status.suppliers.current; return !!(c && c.platform); }
+  _d(iso) { const d = new Date(String(iso).length === 10 ? iso + "T12:00:00" : iso); return isNaN(d) ? "" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); }
+  _gbp(v) { return num(v) === null ? "n/a" : "£" + num(v).toFixed(2); }
+  _rateColour(p, lo, hi) { return hi - lo < 0.01 ? "#ef6c00" : p <= lo + 0.01 ? "#2e7d32" : p >= hi - 0.01 ? "#c62828" : "#ef6c00"; }
+
+  /* Bars: items are {v, colour, tip, now}. Every n-th label is printed. */
+  _bars(items, o = {}) {
+    if (!items.length) return `<div class="sub">Nothing to draw yet.</div>`;
+    const W = 640, H = o.h || 170, L = 40, B = 22, T = 8, n = items.length, bw = (W - L - 6) / n, max = Math.max(o.max || 0, ...items.map((i) => i.v || 0), 0.0001);
+    const nice = (() => { const e = Math.pow(10, Math.floor(Math.log10(max))), f = max / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; })();
+    const y = (v) => T + (H - T - B) * (1 - v / nice);
+    let g = "";
+    for (const f of [0, 0.5, 1]) g += `<line class="grid" x1="${L}" x2="${W}" y1="${y(nice * f)}" y2="${y(nice * f)}"/><text x="${L - 4}" y="${y(nice * f) + 4}" text-anchor="end">${(nice * f).toFixed(nice < 10 ? 1 : 0)}</text>`;
+    const bars = items.map((it, i) => `<rect x="${(L + i * bw + 1).toFixed(1)}" y="${y(it.v || 0).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${Math.max(0, y(0) - y(it.v || 0)).toFixed(1)}" fill="${it.colour}"${it.now ? ' stroke="var(--primary-text-color)" stroke-width="1.5"' : ""}><title>${esc(it.tip || "")}</title></rect>`).join("");
+    const step = o.every || Math.max(1, Math.ceil(n / 8));
+    const lab = items.map((it, i) => (i % step === 0 && it.label ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(it.label)}</text>` : "")).join("");
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}${bars}${lab}</svg>`;
+  }
+
+  _rateChart(fuel) {
+    const all = (fuel.today || []).concat(fuel.tomorrow || []);
+    if (!all.length) return `<div class="sub">The supplier's integration does not list today's rates.</div>`;
+    const lo = Math.min(...all.map((x) => x.p)), hi = Math.max(...all.map((x) => x.p)), now = Date.now();
+    const items = all.map((x) => ({ v: x.p, colour: this._rateColour(x.p, lo, hi), now: new Date(x.s) <= now && now < new Date(x.e),
+      label: new Date(x.s).getMinutes() === 0 && new Date(x.s).getHours() % 6 === 0 ? (new Date(x.s).getHours() === 0 ? this._d(x.s).split(",")[0] + " 00" : String(new Date(x.s).getHours()).padStart(2, "0") + ":00") : "",
+      tip: `${this._t(x.s)} to ${this._t(x.e)}: ${x.p.toFixed(2)}p` }));
+    return this._bars(items, { every: 1, h: 160 }) + `<div class="sub">${fuel.tomorrow && fuel.tomorrow.length ? "Today and tomorrow." : "Today. Tomorrow's rates are not published yet."} Green is the cheapest rate, red the dearest. The outlined bar is now.</div>`;
+  }
+
+  _fuelCard(title, f, extra = "") {
+    if (!f) return "";
+    const unit = (v) => (num(v) === null ? "n/a" : num(v).toFixed(2) + "p");
+    const rows = [
+      ["Rate now", `<b>${unit(f.now_p)}</b>${f.until ? `<div class="sub">until ${esc(this._t(f.until))}</div>` : ""}`],
+      f.next_p != null ? ["Next rate", `<b>${unit(f.next_p)}</b>${f.next_from ? `<div class="sub">from ${esc(this._t(f.next_from))}</div>` : ""}`] : null,
+      f.standing_p != null ? ["Standing charge", `<b>${unit(f.standing_p)}</b><div class="sub">per day</div>`] : null,
+      f.day_min_p != null && Math.abs(f.day_max_p - f.day_min_p) > 0.005 ? ["Today's range", `<b>${unit(f.day_min_p)} to ${unit(f.day_max_p)}</b><div class="sub">average ${unit(f.day_avg_p)}</div>`] : null,
+      f.tariff ? ["Tariff", `<b>${esc(f.tariff)}</b>`] : null,
+      f.meter ? ["Meter", `<b>${esc(f.meter)}</b><div class="sub">${f.smart === false ? "Not a smart meter" : f.smart ? "Smart meter" : ""}${f.serial ? " · " + esc(f.serial) : ""}</div>`] : null,
+    ].filter(Boolean).map((r) => `<div class="row"><span>${r[0]}</span><span style="text-align:right">${r[1]}</span></div>`).join("");
+    return `<div class="card"><h2>${esc(title)}</h2>${extra}${rows}</div>`;
+  }
+
+  _dayTable(name, y) {
+    if (!y) return "";
+    return `<div class="row"><span>${esc(name)}<div class="sub">${esc(this._d(y.day))}${y.estimated ? " · estimated reading" : ""}</div></span>
+      <span style="text-align:right"><b>${num(y.kwh) === null ? "n/a" : y.kwh.toFixed(2) + " kWh"}</b><div class="sub">${this._gbp(y.energy_cost)} units + ${this._gbp(y.standing)} standing = <b>${this._gbp(y.cost)}</b>${y.avg_p ? `<br>${y.avg_p.toFixed(2)}p per kWh on average` : ""}</div></span></div>`;
+  }
+
+  _yesterdayChart(y, lo, hi) {
+    const slots = (y && y.slots) || [];
+    if (!slots.length) return "";
+    const rates = slots.map((x) => x.rate_p).filter((v) => v != null);
+    const a = rates.length ? Math.min(...rates) : 0, b = rates.length ? Math.max(...rates) : 0;
+    const items = slots.map((x) => ({ v: x.kwh, colour: x.rate_p == null ? "#90a4ae" : this._rateColour(x.rate_p, a, b),
+      label: new Date(x.s).getMinutes() === 0 && new Date(x.s).getHours() % 6 === 0 ? String(new Date(x.s).getHours()).padStart(2, "0") + ":00" : "",
+      tip: `${this._t(x.s)}: ${x.kwh.toFixed(3)} kWh${x.rate_p != null ? " at " + x.rate_p.toFixed(2) + "p = " + (x.kwh * x.rate_p).toFixed(1) + "p" : ""}` }));
+    return `<h2 style="margin-top:10px">${esc(this._d(y.day))}, every half hour</h2>${this._bars(items, { every: 1, h: 150 })}<div class="sub">Units used in each half hour (kWh). The colour is that half hour's rate: green cheapest, red dearest.</div>`;
+  }
+
+  _range() {
+    const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const add = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+    const r = this._rng || "7d";
+    if (r === "today") return [add(0), add(0)];
+    if (r === "yesterday") return [add(-1), add(-1)];
+    if (r === "7d") return [add(-6), add(0)];
+    if (r === "month") return [add(-29), add(0)];
+    if (r === "year") return [add(-364), add(0)];
+    return [this._from || add(-29), this._to || add(0)];
+  }
+
+  _historyCard() {
+    const h = this._hist || {}, mode = this._histMode || "kwh", rng = this._rng || "7d";
+    const [from, to] = this._range();
+    const span = Math.round((new Date(to) - new Date(from)) / 86400000) + 1;
+    const key = (pre) => h[pre + "_" + (mode === "kwh" ? "kwh" : "cost")] || {};
+    const monthly = span > 100, keys = [];
+    for (let d = new Date(from + "T12:00:00"), end = new Date(to + "T12:00:00"); d <= end; d.setDate(d.getDate() + 1)) {
+      const k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const b = monthly ? k.slice(0, 7) : k;
+      if (!keys.includes(b)) keys.push(b);
+    }
+    const sum = (pre) => { const src = key(pre), out = Object.fromEntries(keys.map((k) => [k, 0])), seen = {}; for (const [d, v] of Object.entries(src)) { if (d < from || d > to) continue; const b = monthly ? d.slice(0, 7) : d; out[b] += v; seen[b] = true; } return { out, seen, n: Object.keys(seen).length }; };
+    const pill = (m, t) => `<button class="bt ${rng === m ? "on" : ""}" data-act="range" data-m="${m}">${t}</button>`;
+    const seg = (m, t) => `<button class="bt ${mode === m ? "on" : ""}" data-act="histmode" data-m="${m}">${t}</button>`;
+    const fmt = (v) => (mode === "kwh" ? v.toFixed(2) + " kWh" : this._gbp(v));
+    const label = (k) => (monthly ? new Date(k + "-15T12:00:00").toLocaleDateString([], { month: "short", year: "2-digit" }) : k.slice(8) + "/" + k.slice(5, 7));
+    const block = (pre, name, colour) => {
+      const d = sum(pre); if (!Object.keys(key(pre)).length) return "";
+      if (span === 1) { const k = keys[0]; return `<div class="row"><span>${name}<div class="sub">${esc(this._d(from))}</div></span><b>${d.seen[k] ? fmt(d.out[k]) : "Not reported yet"}</b></div>`; }
+      const total = keys.reduce((a, k) => a + d.out[k], 0), days = d.n || 1;
+      return `<h2 style="margin-top:8px">${name} (${mode === "kwh" ? "kWh" : "£"})</h2>${this._bars(keys.map((k) => ({ v: d.out[k], colour: colour, label: label(k), tip: `${monthly ? label(k) : this._d(k)}: ${d.seen[k] ? fmt(d.out[k]) : "not reported"}` })), { h: 150 })}
+        <div class="sub">${d.n} ${monthly ? "months" : "days"} reported in this range: ${fmt(total)}${monthly ? "" : ", " + fmt(total / days) + " a day"}.</div>`;
+    };
+    const body = block("e", "Electricity", "#1565c0") + block("g", "Gas", "#ef6c00") + block("x", "Export", "#2e7d32");
+    const none = !body ? `<div class="sub" style="margin-top:8px">Nothing reported for ${span === 1 ? "that day" : "this range"} yet. Octopus sends each day a day or two late, so the newest day is ${esc((this._sup.electricity_yesterday || {}).day ? this._d(this._sup.electricity_yesterday.day) : "not known")}.</div>` : "";
+    const custom = rng === "custom" ? `<div class="actions" style="margin:8px 0 0"><label class="sub" style="margin:0">From <input type="date" data-act="from" value="${esc(from)}"></label><label class="sub" style="margin:0">To <input type="date" data-act="to" value="${esc(to)}"></label></div>` : "";
+    return `<div class="card"><div class="hdr"><h2>History</h2><span>${seg("kwh", "Units used")} ${seg("cost", "Daily bill")}</span></div>
+      <div class="actions" style="margin:6px 0">${pill("today", "Today")}${pill("yesterday", "Yesterday")}${pill("7d", "Last 7 days")}${pill("month", "Last month")}${pill("year", "Last year")}${pill("custom", "Custom")}</div>${custom}${body}${none}
+      <div class="sub" style="margin-top:8px">Dates are the day the energy was used, from the supplier integration's own long-term statistics.${monthly ? " A long range is added up by month." : ""}</div></div>`;
+  }
+
+  _supplierTab() {
+    const s = this._sup;
+    if (this._supErr && !s) return `<div class="card" style="margin-top:14px"><div class="sub">${esc(this._supErr)}</div></div>`;
+    if (!s) return `<div class="sub" style="margin-top:14px">Loading...</div>`;
+    if (!s.found) return `<div class="card" style="margin-top:14px"><h2>Energy supplier</h2><div class="sub">No supplier sensor is chosen. Pick the import rate sensor from your supplier's integration and this page fills in.</div>
+      <div class="actions"><button class="bt on" data-act="tab" data-tab="settings">Choose in Settings</button></div></div>`;
+    const sens = (s.sensors || []).map((x) => `<div class="row"><span>${esc(x.label)}</span><span class="sub" style="margin:0;text-align:right">${esc(x.entity)}</span></div>`).join("");
+    const head = `<div class="card"><div class="hdr"><h2>${esc(s.supplier || "Energy supplier")}</h2><button class="bt" data-act="tab" data-tab="settings">Change</button></div>
+      <div class="sub">Integration: <b>${esc(s.integration || "unknown")}</b>${s.account ? ` · account entry: ${esc(s.account)}` : ""}</div><div class="actions" style="margin:6px 0 0"><button class="bt" data-act="sensors">${this._showSens ? "Hide sensors used" : "Sensors used"}</button></div>${this._showSens ? sens : ""}</div>`;
+    const e = s.electricity, g = s.gas, x = s.export;
+    const low = e && e.low_rate_now != null ? `<div class="sub" style="margin-bottom:4px">${e.low_rate_now ? `<span class="badge ok">Low rate now</span>${e.low_rate_until ? " until " + esc(this._t(e.low_rate_until)) : ""}` : `<span class="badge" style="background:#ef6c00">Standard rate</span>${e.low_rate_next ? " low rate from " + esc(this._t(e.low_rate_next)) : ""}`}</div>` : "";
+    const rateCard = e ? `<div class="card"><h2>Electricity rates</h2>${this._rateChart(e)}</div>` : "";
+    const y = s.electricity_yesterday, gy = s.gas_yesterday;
+    const xy = s.export_yesterday;
+    const xrow = x ? (xy ? `<div class="row"><span>Export<div class="sub">${esc(this._d(xy.day))}</div></span><span style="text-align:right"><b>${num(xy.kwh) === null ? "n/a" : xy.kwh.toFixed(2) + " kWh"}</b><div class="sub">earned ${this._gbp(xy.cost)}</div></span></div>`
+      : `<div class="row"><span>Export<div class="sub">No latest-day export reading from Octopus yet. Earlier days are in History below.</div></span><b>Not reported</b></div>`) : "";
+    const bill = y || gy ? `<div class="card"><h2>Latest day reported</h2><div class="sub">The newest full day the supplier has sent, normally a day or two behind.</div>${this._dayTable("Electricity", y)}${this._dayTable("Gas", gy)}${xrow}${this._yesterdayChart(y)}</div>` : "";
+    const ex = s.extras ? `<div class="card"><h2>Octoplus</h2>${s.extras.spins && Object.keys(s.extras.spins).length ? `<div class="row"><span>Wheel of Fortune spins</span><b>${Object.entries(s.extras.spins).map(([k, v]) => v + " " + k).join(", ")}</b></div>` : ""}
+      ${s.extras.power_down ? `<div class="row"><span>Power Down event<div class="sub">${s.extras.power_down_events ? s.extras.power_down_events.available + " available, " + s.extras.power_down_events.joined + " joined" : ""}</div></span><b>${s.extras.power_down.on ? "Happening now" : "None now"}</b></div>` : ""}</div>` : "";
+    const miss = (s.missing || []).length ? `<div class="note" style="margin-top:14px">${(s.missing || []).map(esc).join("<br>")}</div>` : "";
+    return `<div class="stack" style="margin-top:14px">${head}
+      <div class="grid3">${this._fuelCard("Electricity", e, low)}${this._fuelCard("Export", x)}${this._fuelCard("Gas", g)}</div>
+      ${rateCard}${bill}${this._historyCard()}${ex}</div>${miss}`;
+  }
+
+  _supplierSection(s) {
+    const sp = s.suppliers || {}, cur = sp.current, avail = sp.available || [];
+    const m = this._msg && this._msg.sec === "supplier" ? `<span class="msg ${this._msg.ok ? "ok" : "bad"}">${esc(this._msg.text)}</span>` : "";
+    const opts = avail.map((a) => `<option value="${esc(a.platform)}" ${cur && cur.platform === a.platform ? "selected" : ""}>${esc(a.label)}</option>`).join("");
+    const pick = avail.length ? `<div class="frow"><label>${cur ? "Change to" : "Supplier integration"}<div class="sub">Energy supplier integrations found in Home Assistant. Its rate, low-rate and meter sensors are filled in for you below.</div></label><span><select id="supsel">${opts}</select></span></div>`
+      : `<div class="sub">No energy supplier integration found in Home Assistant yet.</div>`;
+    return `<div class="card" data-sec="supplier"><h2>Energy supplier</h2>
+      <div class="sub">${cur ? `In use: <b>${esc(cur.label)}</b>. It has its own Supplier tab.` : "None in use. Add one and a Supplier tab appears."}</div>${pick}
+      <div class="actions">${avail.length ? `<button class="bt on" data-act="usesupplier">${cur ? "Use this instead" : "Use it"}</button>` : ""}
+        <a class="bt" href="/config/integrations/dashboard" style="text-decoration:none">Add an integration</a>${cur ? `<button class="bt" data-act="nosupplier">Stop using it</button>` : ""}${m}</div></div>`;
+  }
+
+  async _setSupplier(platform) {
+    try {
+      await this._hass.callWS({ type: "energy_advisor/supplier_setup", platform });
+      this._msg = { sec: "supplier", ok: true, text: "Saved. Energy Advisor is reloading, this takes a few seconds." }; this._sup = null; this._render(true);
+      await new Promise((r) => setTimeout(r, 5000)); await this._load();
+      this._msg = { sec: "supplier", ok: true, text: "Saved." }; this._render(true);
+    } catch (e) { this._msg = { sec: "supplier", ok: false, text: (e && e.message) || "Could not save." }; this._render(true); }
+  }
+
   _settingsTab(s) {
     const o = s.options || {};
     return `<div class="note">Everything Energy Advisor works from. Saving a section reloads Energy Advisor for a few seconds. It only ever reads these sensors.
       <label style="margin-left:12px;white-space:nowrap"><input type="checkbox" data-act="showall" ${this._showAll ? "checked" : ""}> Show all sensors in the lists</label></div>
-      <div class="grid2">${SECTIONS.map((sec) => this._section(sec, o)).join("")}${this._loadsSection(o)}</div>`;
+      <div class="grid2">${this._supplierSection(s)}${SECTIONS.map((sec) => this._section(sec, o)).join("")}${this._loadsSection(o)}</div>`;
   }
 
   _modalHtml(s) {
@@ -409,7 +672,7 @@ class EnergyAdvisorPanel extends HTMLElement {
     const css = `<style>
       :host{display:block;padding:16px;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif);box-sizing:border-box}
       h1{margin:0;font-size:22px;font-weight:500} h2{margin:0 0 6px;font-size:16px;font-weight:500}
-      .wrap{max-width:1100px;margin:0 auto} .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px}
+      .wrap{max-width:1100px;margin:0 auto} .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:14px} .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
       .stack{display:flex;flex-direction:column;gap:14px;margin-top:14px} .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));column-gap:28px} .cols .row:first-child{border-top:1px solid var(--divider-color,#ddd)}
       .top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:4px} .tabs{display:flex;gap:4px;margin-left:auto}
       .tab{border:0;background:transparent;color:var(--secondary-text-color);font:inherit;font-size:14px;padding:8px 16px;border-radius:18px;cursor:pointer}
@@ -442,18 +705,25 @@ class EnergyAdvisorPanel extends HTMLElement {
       .lnk{color:var(--primary-color,#03a9f4)}
       .chart{width:100%;height:auto} .chart text{font-size:11px;fill:var(--secondary-text-color)} .chart .grid{stroke:var(--divider-color,#ddd);stroke-width:.5} .chart .zero{stroke:var(--secondary-text-color);stroke-width:.8;stroke-dasharray:3 3}
       .note{font-size:13px;color:var(--secondary-text-color);margin:2px 0 0}
+      .house{width:100%;height:auto;max-height:420px} .house text{font-family:inherit} .hl-n{font-size:17px;font-weight:500;fill:var(--primary-text-color)} .hl-v{font-size:26px;font-weight:600;fill:var(--primary-text-color)} .hl-s{font-size:16px;font-weight:400;fill:var(--secondary-text-color)} .hl-chip{font-size:13px;font-weight:600}
+      .ln{fill:none;stroke-width:2;stroke-dasharray:5 5;opacity:.35} .ln.flow{opacity:1;animation:dash 1s linear infinite} @keyframes dash{to{stroke-dashoffset:-20}}
+      .sk-n{font-size:15px;font-weight:500;fill:var(--primary-text-color)} .sk-v{font-size:16px;font-weight:600;fill:var(--primary-text-color)} .sk-l{font-size:12px;fill:var(--secondary-text-color)} .sk-h{font-size:13px;font-weight:600;fill:var(--secondary-text-color)}
+      .gwrap{position:relative} .ptip{position:absolute;pointer-events:none;background:var(--card-background-color,#fff);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.35);min-width:170px;z-index:5} .ptip div{display:flex;align-items:center;gap:6px} .ptip b{margin-left:auto;padding-left:14px} .ptip i,.legend i{display:inline-block;width:9px;height:9px;border-radius:50%} .legend i{margin-right:5px}
       .overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
       .pop{width:100%;max-width:480px;max-height:90vh;overflow:auto}
     </style>`;
-    const tabs = `<div class="top"><h1>Energy Advisor</h1><div class="tabs"><button class="tab ${this._tab === "info" ? "on" : ""}" data-act="tab" data-tab="info">Info</button><button class="tab ${this._tab === "loads" ? "on" : ""}" data-act="tab" data-tab="loads">Loads</button><button class="tab ${this._tab === "settings" ? "on" : ""}" data-act="tab" data-tab="settings">Settings</button></div></div>`;
+    const tabs = `<div class="top"><h1>Energy Advisor</h1><div class="tabs"><button class="tab ${this._tab === "info" ? "on" : ""}" data-act="tab" data-tab="info">Info</button><button class="tab ${this._tab === "loads" ? "on" : ""}" data-act="tab" data-tab="loads">Loads</button>${this._hasSupplier() ? `<button class="tab ${this._tab === "supplier" ? "on" : ""}" data-act="tab" data-tab="supplier">Supplier</button>` : ""}${this._hasSolar() ? `<button class="tab ${this._tab === "solar" ? "on" : ""}" data-act="tab" data-tab="solar">Solar</button>` : ""}<button class="tab ${this._tab === "settings" ? "on" : ""}" data-act="tab" data-tab="settings">Settings</button></div></div>`;
+    if (this._tab === "supplier" && this._status && !this._hasSupplier()) this._tab = "info";
+    if (this._tab === "solar" && this._status && !this._hasSolar()) this._tab = "info";
     let body;
     if (this._error && !this._status) body = `<div class="card"><div class="sub">${esc(this._error)}</div></div>`;
     else if (!this._status) body = `<div class="sub">Loading...</div>`;
-    else body = this._tab === "settings" ? this._settingsTab(this._status) : this._tab === "loads" ? this._loadsTab(this._status) : this._info(this._status);
-    root.innerHTML = css + `<div class="wrap">${tabs}${body}</div>` + (this._modal && this._status ? this._modalHtml(this._status) : "");
+    else body = this._tab === "settings" ? this._settingsTab(this._status) : this._tab === "loads" ? this._loadsTab(this._status) : this._tab === "supplier" ? this._supplierTab() : this._tab === "solar" ? this._solarTab() : this._info(this._status);
+    root.innerHTML = css + `<div class="wrap">${tabs}${body}</div>` + (this._modal && this._status ? this._modalHtml(this._status) : "") + this._loadPopHtml();
     this._rendered = true;
     this._fillSelects();
     this._applySupplier();
+    if (this._tab === "solar") this._solarAfterRender();
   }
 
   /* With a supplier import-rate sensor chosen the typed tariff is not used, so it is hidden (and the battery's night rate shown instead). */
@@ -464,4 +734,5 @@ class EnergyAdvisorPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-hide-if-supplier]").forEach((e) => { e.style.display = sched ? "none" : ""; });
   }
 }
+Object.assign(EnergyAdvisorPanel.prototype, solarMethods);
 customElements.define("energy-advisor-panel", EnergyAdvisorPanel);

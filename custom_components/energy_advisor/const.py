@@ -42,6 +42,11 @@ CONF_GRID_POWER = "grid_power_sensor"             # live grid power, watts (cros
 CONF_IMPORT_LIMIT_KW = "import_limit_kw"          # supply limit: the headroom shown during the cheap window
 
 # --- previous-day usage -------------------------------------------------------------------------
+CONF_E_SOLAR = "solar_energy_sensor"             # kWh counters for the Solar and storage page; empty = the Home Assistant Energy dashboard's
+CONF_E_IMPORT = "grid_import_energy_sensor"
+CONF_E_EXPORT = "grid_export_energy_sensor"
+CONF_E_CHARGE = "battery_charge_energy_sensor"
+CONF_E_DISCHARGE = "battery_discharge_energy_sensor"
 CONF_GAS_METER = "gas_meter_sensor"            # yesterday's gas use, kWh
 CONF_ELEC_METER = "electricity_meter_sensor"   # yesterday's electricity use, kWh
 

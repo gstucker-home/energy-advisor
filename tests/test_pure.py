@@ -179,3 +179,47 @@ o3, _ = detect([("octopus_energy", "sensor.octopus_energy_gas_g4_42_previous_acc
                 ("octopus_energy", "sensor.octopus_energy_electricity_19_2000_previous_accumulative_consumption_peak")])
 assert o3["gas_meter_sensor"].endswith("consumption_kwh") and o3["electricity_meter_sensor"].endswith("2000_previous_accumulative_consumption"), o3
 print("all pure tests passed")
+
+# ---- supplier page: only the supplier integration's own entities ----
+supplier = load("supplier")
+NOW = dt.datetime(2027, 1, 1, 10, 0, tzinfo=dt.timezone.utc)
+parse = lambda x: x if hasattr(x, "year") else dt.datetime.fromisoformat(str(x))
+I = "sensor.octopus_energy_electricity_X_1_"
+G = "sensor.octopus_energy_gas_Y_2_"
+slot = lambda h, v: {"start": f"2027-01-01T{h:02d}:00:00+00:00", "end": f"2027-01-01T{h:02d}:30:00+00:00", "value_inc_vat": v}
+states = {
+    I + "current_rate": ("0.3049", {"unit_of_measurement": "GBP/kWh", "tariff": "E-2R", "end": "2027-01-02T00:30:00+00:00", "mpan": "1", "is_smart_meter": True}),
+    I + "next_rate": ("0.126841", {"unit_of_measurement": "GBP/kWh", "start": "2027-01-02T00:30:00+00:00"}),
+    I + "current_standing_charge": ("0.441703", {}),
+    "event.octopus_energy_electricity_X_1_current_day_rates": ("t", {"rates": [slot(9, 0.3049), slot(10, 0.126841)]}),
+    I + "previous_accumulative_consumption": ("10.302", {"last_reset": "2026-12-30T00:00:00+00:00", "charges": [{"start": "2026-12-30T00:00:00+00:00", "consumption": 1.0}]}),
+    I + "previous_accumulative_cost": ("1.9", {"last_reset": "2026-12-30T00:00:00+00:00", "standing_charge": 0.44, "total_without_standing_charge": 1.46,
+                                              "charges": [{"start": "2026-12-30T00:00:00+00:00", "rate": 0.3049, "consumption": 1.0}]}),
+    G + "current_rate": ("0.07588", {"unit_of_measurement": "GBP/kWh"}),
+    "sensor.octopus_energy_a_1_wheel_of_fortune_spins_gas": ("2", {}),
+    "calendar.octopus_energy_a_1_octoplus_power_down": ("off", {}),
+}
+opts = {CONF_IMPORT_RATE_SENSOR: I + "current_rate", CONF_GAS_RATE_SENSOR: G + "current_rate"}
+r = supplier.build(opts, "octopus_energy", list(states), states.get, parse, NOW, "Octopus Energy")
+assert r["supplier"] == "Octopus Energy" and abs(r["electricity"]["now_p"] - 30.49) < 1e-6 and r["electricity"]["next_p"] == 12.6841
+assert r["electricity"]["standing_p"] == 44.17 and [s["p"] for s in r["electricity"]["today"]] == [30.49, 12.684]
+y = r["electricity_yesterday"]
+assert y["day"] == "2026-12-30" and y["kwh"] == 10.302 and y["cost"] == 1.9 and y["standing"] == 0.44 and y["slots"][0]["rate_p"] == 30.49
+assert abs(y["avg_p"] - 14.17) < 0.01 and r["gas_yesterday"] is None and any("gas" in m.lower() for m in r["missing"])
+assert r["extras"]["spins"] == {"gas": 2} and r["extras"]["power_down"]["on"] is False
+# no supplier chosen, and a supplier that is not Octopus: no guessing beyond the rates
+assert supplier.build({}, None, [], states.get, parse, NOW)["found"] is False
+o2 = supplier.build(opts, "other_supplier", [], states.get, parse, NOW, "Other")
+assert o2["electricity_yesterday"] is None and o2["electricity"]["now_p"] == 30.49 and o2["supplier"] == "Other"
+print("supplier ok")
+
+# ---- solar page: the Energy dashboard's counters, whatever the manufacturer ----
+solar = load("solar")
+c = solar.dashboard_counters({"energy_sources": [
+    {"type": "solar", "stat_energy_from": "sensor.pv"},
+    {"type": "battery", "stat_energy_from": "sensor.dis", "stat_energy_to": "sensor.chg"},
+    {"type": "grid", "stat_energy_from": "sensor.imp", "stat_energy_to": "sensor.exp"},
+    {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.imp2"}], "flow_to": [{"stat_energy_to": "sensor.exp2"}]}]})
+assert c == {"solar": ["sensor.pv"], "import": ["sensor.imp", "sensor.imp2"], "export": ["sensor.exp", "sensor.exp2"], "charge": ["sensor.chg"], "discharge": ["sensor.dis"]}, c
+assert solar.dashboard_counters({})["solar"] == []
+print("solar ok")
